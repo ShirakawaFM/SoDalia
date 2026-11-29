@@ -1,0 +1,12 @@
+﻿node_modules/
+dist/
+soda-patched/
+*.asar
+*.asar.backup-original
+__pycache__/
+*.pyc
+_wf/
+.work/
+*.log
+.DS_Store
+Thumbs.db

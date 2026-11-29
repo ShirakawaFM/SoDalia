@@ -1,0 +1,2045 @@
+/*
+ * soda-overlay.js
+ *
+ * Injected into Soda Music's renderer page. It does three things:
+ *
+ *   1. Adds the hover "lift" and the click "ripple" to every cover, the way Motion.Lab's
+ *      `hover-lift` and `ripple-click` effects do.
+ *   2. Opens the FOLIA visualizer page in an overlay iframe when a cover is clicked.
+ *   3. Pumps Soda's playback state and the tapped audio spectrum into that iframe.
+ *
+ * IMPORTANT — how we talk to Soda:
+ *   The preload script gives the page a single `window.transportPort` backed by ONE
+ *   MessageChannel whose port1 is used by the app's own service bus. We must NOT call
+ *   `registerTransport` again: a second registration replaces the main process' port for
+ *   that worker and would silently break the app's state updates.
+ *
+ *   Instead we PIGGYBACK on the existing channel. This script runs in <head> before the
+ *   app's module bundle, so we wrap `receiveTransport` (to observe every inbound message)
+ *   and `sendTransport` (to issue our own requests). We never touch the port itself.
+ */
+
+(() => {
+  'use strict';
+
+  if (window.__sodaFoliaOverlay) return;
+  window.__sodaFoliaOverlay = true;
+
+  const CONFIG = {
+    visualizerUrl: 'soda-folia-visualizer/host/index.html',
+    lift: 10,
+    rippleDuration: 0.62,
+    rippleSize: 20,
+    rippleScale: 9,
+    armTimeoutMs: 3000,
+    hudIntervalMs: 500,
+    armedHintText: '再次点击进入可视化',
+    coverSelectors: [      '.album-item .cover',
+      '.playlist-item .cover',
+      '.discover_mix_item .cover',
+      '.album-cell .avatar',
+      '.playlist-cell .avatar',
+      '.artist-cell .avatar',
+      '.cover_container .cover',
+      '.entity-grid .image',
+      // PlayerBoxAudioFrame.vue renders `.container > .info > .cover` (square, overflow hidden,
+      // border-radius 8px, its own scoped box-shadow) with Soda's `<Image class="image">` inside.
+      // Mark the wrapper, not the inner image: a transform on the image would be clipped by the
+      // wrapper's overflow hidden, and the visible shadow would still be Soda's.
+      '.player-box .info .cover',
+    ].join(','),
+  };
+
+  // ---------------------------------------------------------------------------------------
+  // SoDalia: identity + user settings (persisted in the page's localStorage)
+  // ---------------------------------------------------------------------------------------
+
+  const SODALIA = {
+    name: 'SoDalia',
+    version: '1.0.0',
+    author: 'SHIRAKAWAFM',
+    tagline: '汽水音乐 × Folia 可视化集成',
+    repo: 'https://github.com/ShirakawaFM/SoDalia',
+    upstream: 'https://github.com/chthollyphile/folia-major',
+  };
+
+  const DISABLED_KEY = 'sodalia_disabled';
+
+  function sodaliaDisabled() {
+    try {
+      return localStorage.getItem(DISABLED_KEY) === '1';
+    } catch (error) {
+      return false;
+    }
+  }
+
+  const SETTINGS_KEY = 'sodalia_settings';
+  const DEFAULT_SETTINGS = {
+    tilt: true, // 悬停 3D 倾斜
+    press: true, // 按下回弹
+    dragRotate: true, // 拖拽旋转
+    armMs: 3000, // 首击后等待第二击的时间
+    rightClickExit: true, // 右键退出可视化
+  };
+
+  function loadSettings() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      return Object.assign({}, DEFAULT_SETTINGS, stored && typeof stored === 'object' ? stored : {});
+    } catch (error) {
+      return Object.assign({}, DEFAULT_SETTINGS);
+    }
+  }
+
+  function persistSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (error) {
+      /* storage blocked: the session keeps the value */
+    }
+  }
+
+  let settings = loadSettings();
+  const armTimeoutMs = () => Math.min(8000, Math.max(800, Number(settings.armMs) || 3000));
+
+  const log = (...args) => console.log('[soda-folia]', ...args);
+
+  // Observable facts for the debug HUD. Everything here is "last observed", never guessed.
+  const diag = {
+    createdAt: null, // performance.now() when the iframe element was created
+    openedAt: null, // performance.now() of the most recent VisualizerOverlay.open()
+    loadFired: false,
+    loadCount: 0,
+    loadMs: null, // createdAt -> first `load`
+    loadError: false,
+    readyReceived: false, // {type:'ready'} received from the visualizer
+    readyCount: 0,
+    readyMs: null, // latest openedAt -> ready
+    iframeHref: null, // contentWindow.location.href when same-origin readable
+    transport: { status: '-', ms: null }, // last sharedState.get('player')
+    onUpdateCount: 0, // sharedState.onUpdate('player') callback invocations
+    lyricContentChars: null, // length of the state's lyric payload, for the HUD
+    lyricTranslationChars: null,
+    lyricSample: null, // first characters of the payload, to identify its format
+    hostLog: [], // short notes posted by the visualizer host (mount, lyric parse, active line)
+    gpu: null, // WebGL renderer string reported by the frame (SwiftShader here = software raster)
+    perf: null, // last {fps, mode, width, height, dpr} report from the frame
+    perfByMode: {}, // mode -> {min, max, sum, n}: every 1s frame-rate sample, per style
+    modeList: [], // registry order, reported by the frame
+    bench: null, // F10 sweep progress: {running, index, count}
+    pushed: 0, // frame messages posted to the frame, total
+    sweeps: 0, // cover sweeps run, total
+    sweepMs: 0, // time spent in cover sweeps, total
+    rate: null, // last 1s rates: {push, sweep, sweepMs}
+    // Audio / state stability (all per-second in diag.rate2): a clean frame rate can still look
+    // like a twitching subtitle if the levels or the play flag jump between frames.
+    powerMin: null,
+    powerMax: null,
+    powerJumps: 0, // |power - previous power| > 0.35 this second
+    tapSwitches: 0, // cumulative: the loudest tap changed
+    playFlips: 0, // isPlaying toggled this second
+    rate2: null,
+    clockSource: null, // 'media' | 'state' | 'paused'
+    clockErrorMs: undefined, // our clock minus the media element's position
+    glowQuantized: false,
+  };
+
+  // ---------------------------------------------------------------------------------------
+  // Styles (Motion.Lab hover-lift + click-ripple, applied to Soda's covers)
+  // ---------------------------------------------------------------------------------------
+
+  const STYLE_ID = 'soda-folia-styles';
+
+  function installStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+/* Every hover-relevant declaration carries !important, and the [data-soda-folia-cover] attribute
+   lifts specificity to (0,2,0) base / (0,3,0) for :hover and :active. That beats Soda's scoped
+   rules such as PlayerBoxAudioFrame's .info .cover[data-v-xxx] (0,3,0, own box-shadow), which
+   used to win the non-important race. position is NOT forced here: markCover() only sets it inline
+   when Soda leaves the box static. */
+/* Hover is the .tilt-s pattern (user-specified): transform-style: preserve-3d and a plain
+   0.15s transform transition. The rotation itself is written from pointermove (tiltCover),
+   so :hover carries no static transform of its own — the pointer-following tilt is the only
+   motion. markCover() also repeats both declarations inline so no scoped rule can take them. */
+.soda-folia-cover[data-soda-folia-cover="1"] {
+  overflow: hidden;
+  /* .tilt: the 3D contract the cover follows (transform-style + a 0.2s transform transition). */
+  transform-style: preserve-3d;
+  transition: transform 0.2s;
+  /* .drag-rotate: grab / grabbing, no text selection while dragging. */
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
+}
+.soda-folia-cover[data-soda-folia-cover="1"]:active {
+  cursor: grabbing;
+}
+/* .press: the cover goes down like a physical key (the shadow shortens by the same amount the
+   cover sinks). The --scale knob is honoured exactly like the pattern's --scale. */
+.soda-folia-cover[data-soda-folia-cover="1"].is-press {
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.32);
+}
+/* will-change only while the cover is actually tilting: a permanent promotion on every marked
+   cover (a grid page has dozens) costs a compositor layer each and slows the whole page down,
+   overlay open or not. */
+.soda-folia-cover[data-soda-folia-cover="1"].is-tilting {
+  will-change: transform;
+  z-index: 6;
+}
+.soda-folia-cover[data-soda-folia-cover="1"].is-armed {
+  outline: 2px solid rgba(255, 255, 255, 0.85) !important;
+  outline-offset: 2px !important;
+}
+.soda-folia-armed-hint {
+  position: absolute !important;
+  right: 6px !important;
+  bottom: 6px !important;
+  z-index: 6 !important;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font: 12px/1.4 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  pointer-events: none !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.soda-folia-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.42);
+  pointer-events: none !important;
+  transform: translate(-50%, -50%) scale(0);
+  animation: soda-folia-ripple-anim ${CONFIG.rippleDuration}s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: 3;
+}
+@keyframes soda-folia-ripple-anim {
+  to { transform: translate(-50%, -50%) scale(${CONFIG.rippleScale}); opacity: 0; }
+}
+/* Soda's own .topbar / .logo-container are -webkit-app-region: drag (its custom title bar).
+   A drag region is resolved by the browser before the DOM hit test, so while the overlay is open
+   every click in that strip — the visualizer's back button, the mode picker and the close button
+   all sit at top:12..50 — was swallowed as a window drag instead of reaching the iframe.
+   Declaring no-drag on the full-window overlay (which paints above the topbar) wins it back.
+   ONLY while open: the element covers the whole window even when hidden, and app-region ignores
+   pointer-events, so a permanent no-drag made Soda's own title bar undraggable everywhere.
+   (Careful: no backticks in here, it is inside a template literal.) */
+.soda-folia-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.soda-folia-overlay.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.soda-folia-overlay iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000;
+}
+.soda-folia-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 160ms ease;
+}
+.soda-folia-close:hover {
+  opacity: 1;
+}
+.soda-folia-hud {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2147483001;
+  width: 520px;
+  max-height: 88vh;
+  overflow: hidden;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font: 16px/1.7 Consolas, "Courier New", Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  pointer-events: none;
+  user-select: none;
+}
+/* --- SoDalia: the plugin's page inside Soda's settings route -------------------------------
+   Deep near-black cards, one warm accent, thin rules — the same language Folia's own site uses.
+   Nothing here copies Folia's assets; this is our own page about our own integration. */
+.sodalia-page {
+  margin: 4px 0 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.86);
+}
+.sodalia-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: linear-gradient(140deg, rgba(247, 201, 24, 0.16), rgba(247, 201, 24, 0) 62%), rgba(14, 14, 18, 0.9);
+}
+/* 磁吸文字：每个字符一个 span，位移走 0.2s 的同一套缓动（.mag-text span 契约）。 */
+.mag-text {
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fff;
+  user-select: none;
+  cursor: default;
+}
+.mag-text span {
+  display: inline-block;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.mag-text span.is-space {
+  width: 0.42em;
+}
+.sodalia-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.sodalia-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.sodalia-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+.sodalia-btn.is-danger {
+  border-color: rgba(255, 92, 92, 0.45);
+  color: #ff8f8f;
+}
+.sodalia-btn.is-danger:hover {
+  background: rgba(255, 92, 92, 0.16);
+}
+.sodalia-btn.is-confirm {
+  border-color: rgba(255, 92, 92, 0.8);
+  background: rgba(255, 92, 92, 0.24);
+  color: #fff;
+}
+.sodalia-status {
+  padding: 9px 0 11px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(247, 201, 24, 0.9);
+}
+.sodalia-status code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+}
+.sodalia-badge {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f7c918, #c79b00);
+  color: #1a1400;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sodalia-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+.sodalia-meta {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.48);
+}
+.sodalia-card {
+  margin-bottom: 12px;
+  padding: 2px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.sodalia-card-title {
+  padding: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(247, 201, 24, 0.85);
+}
+.sodalia-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.sodalia-card-title + .sodalia-row {
+  border-top: none;
+}
+.sodalia-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sodalia-row-label {
+  color: rgba(255, 255, 255, 0.9);
+}
+.sodalia-row-hint {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.42);
+}
+.sodalia-check {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  accent-color: #f7c918;
+  cursor: pointer;
+}
+.sodalia-input {
+  width: 76px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 12px;
+  text-align: right;
+}
+.sodalia-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sodalia-key {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  font-family: Consolas, "Courier New", monospace;
+  color: rgba(255, 255, 255, 0.8);
+}
+.sodalia-link {
+  color: #f7c918;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(247, 201, 24, 0.35);
+}
+.sodalia-link:hover {
+  border-bottom-color: #f7c918;
+}
+.sodalia-legal {
+  padding: 10px 0 12px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.45);
+}
+`;
+    document.head.appendChild(style);
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Piggyback transport
+  // ---------------------------------------------------------------------------------------
+
+  class PiggybackTransport {
+    constructor() {
+      this.pending = new Map();
+      this.callbacks = new Map();
+      this.seq = 0;
+      this.installed = false;
+    }
+
+    install() {
+      const tp = window.transportPort;
+      if (!tp || this.installed) return Boolean(tp);
+      this.installed = true;
+      const self = this;
+
+      // Observe every inbound message the app's service bus receives.
+      const origReceive = tp.receiveTransport.bind(tp);
+      tp.receiveTransport = function wrappedReceive(cb) {
+        return origReceive(function sink(data) {
+          self.handle(data);
+          return cb(data);
+        });
+      };
+
+      // Nothing else needed on send: sendTransport already goes through port1.
+      return true;
+    }
+
+    handle(message) {
+      if (!message || typeof message !== 'object') return;
+      if (message.type === 'method.return' && message.requestId && this.pending.has(message.requestId)) {
+        const pending = this.pending.get(message.requestId);
+        this.pending.delete(message.requestId);
+        if (message.return && message.return.type === 'error') {
+          pending.reject(new Error(message.return.error));
+        } else {
+          pending.resolve(message.return ? message.return.result : undefined);
+        }
+        return;
+      }
+      if (message.type === 'method.callback' && message.callbackId && this.callbacks.has(message.callbackId)) {
+        this.callbacks.get(message.callbackId)(message.arguments || []);
+      }
+    }
+
+    invoke(service, methodName, args = []) {
+      const tp = window.transportPort;
+      if (!tp) return Promise.reject(new Error('transportPort unavailable'));
+
+      const requestId = `soda-folia-${++this.seq}-${Date.now().toString(36)}`;
+      const callbacks = {};
+      const wireArgs = args.slice();
+      wireArgs.forEach((arg, index) => {
+        if (typeof arg === 'function') {
+          const callbackId = `soda-folia-cb-${++this.seq}`;
+          this.callbacks.set(callbackId, arg);
+          callbacks[index] = callbackId;
+          wireArgs[index] = null;
+        }
+      });
+
+      const promise = new Promise((resolve, reject) => {
+        this.pending.set(requestId, { resolve, reject });
+        setTimeout(() => {
+          if (this.pending.has(requestId)) {
+            this.pending.delete(requestId);
+            reject(new Error(`timeout: ${service}.${methodName}`));
+          }
+        }, 15000);
+      });
+
+      tp.sendTransport({
+        type: 'method.invoke',
+        fromWorkerId: 'rendererMain',
+        toServiceId: service,
+        methodName,
+        requestId,
+        arguments: wireArgs,
+        callbacks,
+      });
+
+      return promise;
+    }
+
+    getSharedState(key) {
+      return this.invoke('sharedState', 'get', [key]);
+    }
+
+    onSharedState(key, handler) {
+      // `invoke` turns any function argument into a real callback id in the protocol's
+      // `callbacks` map, so pass the handler itself (not null). The main process then calls
+      // it on every state change via a `method.callback` message.
+      let callbackId = null;
+      const wrapped = (args) => {
+        if (args && args[0] !== undefined) handler(args[0]);
+      };
+      this.invoke('sharedState', 'onUpdate', [key, wrapped, true])
+        .then(() => {
+          // The callback id is registered in `this.callbacks` by invoke; find it by identity.
+          for (const [id, fn] of this.callbacks.entries()) {
+            if (fn === wrapped) callbackId = id;
+          }
+        })
+        .catch(() => {});
+      return () => {
+        if (callbackId) this.callbacks.delete(callbackId);
+      };
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Audio tap
+  // ---------------------------------------------------------------------------------------
+
+  class AudioTap {
+    constructor() {
+      this.analyser = null;
+      this.frequencies = new Uint8Array(0);
+      this.timeDomain = new Uint8Array(0);
+      this.taps = [];
+      this.lastPower = null;
+      this.installed = false;
+    }
+
+    install() {
+      if (this.installed) return;
+      this.installed = true;
+      const proto = window.AudioContext && window.AudioContext.prototype;
+      if (!proto || !proto.createMediaElementSource) return;
+
+      const original = proto.createMediaElementSource;
+      const self = this;
+      proto.createMediaElementSource = function patched(...args) {
+        const node = original.apply(this, args);
+        try {
+          // args[0] is the HTMLMediaElement. Registering it gives us the *true* playback position
+          // (`currentTime`), which is the only clock that cannot lag behind the sound.
+          if (args[0] instanceof HTMLMediaElement) rememberMediaElement(args[0]);
+        } catch (error) {
+          /* not an element: ignore */
+        }
+        try {
+          self.attach(this, node);
+        } catch (error) {
+          console.warn('[soda-folia] audio tap failed', error);
+        }
+        return node;
+      };
+    }
+
+    attach(context, source, passthrough = false) {
+      // EVERY MediaElementSource gets its own passive tap. The first source Soda creates is
+      // not necessarily the one carrying the music (preloads, previews and cross-fade
+      // elements all come through here), so a single tap can sit on a silent node forever.
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.minDecibels = -85;
+      analyser.maxDecibels = -10;
+
+      // A passive tap: the app's own audio chain keeps running untouched. `passthrough`
+      // would route the source on to the destination at unity gain (for taps that take over
+      // an element's output); the captureStream taps never need it.
+      const sink = context.createGain();
+      sink.gain.value = passthrough ? 1 : 0;
+      source.connect(analyser);
+      analyser.connect(sink);
+      sink.connect(context.destination);
+
+      // A suspended context freezes the whole graph, and an AnalyserNode then reads zeroes
+      // forever. Best-effort resume: the page has sticky user activation by the time music
+      // plays, so this normally succeeds silently.
+      try {
+        if (context.state === 'suspended') context.resume().catch(() => {});
+      } catch (error) {
+        /* resume is advisory */
+      }
+
+      if (!this.analyser) this.analyser = analyser;
+      if (!this.frequencies.length) {
+        this.frequencies = new Uint8Array(analyser.frequencyBinCount);
+        this.timeDomain = new Uint8Array(analyser.fftSize);
+      }
+      this.taps.push({
+        source,
+        analyser,
+        frequencies: new Uint8Array(analyser.frequencyBinCount),
+        timeDomain: new Uint8Array(analyser.fftSize),
+        power: 0,
+      });
+    }
+
+    reattach() {
+      // Soda's AudioContextManager.rebuildConnection() calls currentSourceNode.disconnect(),
+      // which severs EVERY outgoing connection of the source — ours included — and reconnects
+      // only its own chain. connect() between the same pair is idempotent, so re-connecting on
+      // a timer is a safe way to survive every rebuild (volume change, effect swap, next track).
+      for (const tap of this.taps) {
+        try {
+          if (tap.source && tap.analyser) tap.source.connect(tap.analyser);
+        } catch (error) {
+          /* a dead context or node: the tap will read zeroes, harmless */
+        }
+      }
+    }
+
+    contextInfo() {
+      const best = this.taps.reduce((acc, tap) => (tap.power > (acc ? acc.power : -1) ? tap : acc), null);
+      if (!best) return null;
+      const ctx = best.analyser.context;
+      return { state: ctx.state, t: Math.round(ctx.currentTime * 10) / 10 };
+    }
+
+    band(from, to) {
+      if (!this.analyser) return 0;
+      const nyquist = this.analyser.context.sampleRate / 2;
+      const count = this.frequencies.length;
+      const start = Math.max(0, Math.floor((from / nyquist) * count));
+      const end = Math.min(count - 1, Math.ceil((to / nyquist) * count));
+      if (end < start) return 0;
+      let sum = 0;
+      for (let i = start; i <= end; i += 1) sum += this.frequencies[i];
+      return Math.min(1, sum / (end - start + 1) / 255);
+    }
+
+    sample() {
+      if (!this.taps.length) {
+        return { power: 0, bass: 0, lowMid: 0, mid: 0, vocal: 0, treble: 0, spectrum: null };
+      }
+
+      // Sample every tap and keep the loudest one: only the tap on the element that actually
+      // carries the music moves, the rest stay silent, and which one is live can change when
+      // Soda swaps in a preloaded element for the next track.
+      let best = null;
+      for (const tap of this.taps) {
+        tap.analyser.getByteFrequencyData(tap.frequencies);
+        tap.analyser.getByteTimeDomainData(tap.timeDomain);
+
+        let rms = 0;
+        for (let i = 0; i < tap.timeDomain.length; i += 1) {
+          const centred = (tap.timeDomain[i] - 128) / 128;
+          rms += centred * centred;
+        }
+        tap.power = Math.sqrt(rms / tap.timeDomain.length);
+        if (!best || tap.power > best.power) best = tap;
+      }
+
+      this.analyser = best.analyser;
+      this.frequencies = best.frequencies;
+      this.timeDomain = best.timeDomain;
+      // Which tap won this frame. If it flips between frames the levels jump between two analysers
+      // and every audio-reactive element (word glow, pulse) twitches even at a perfect frame rate.
+      const bestIndex = this.taps.indexOf(best);
+      if (this.lastBestTap !== undefined && bestIndex !== this.lastBestTap) this.tapSwitches = (this.tapSwitches || 0) + 1;
+      this.lastBestTap = bestIndex;
+
+      const bands = {
+        power: Math.min(1, best.power * 3.2),
+        bass: this.band(20, 150),
+        lowMid: this.band(150, 400),
+        mid: this.band(400, 1200),
+        vocal: this.band(1000, 3500),
+        treble: this.band(3500, 12000),
+        spectrum: this.frequencies,
+      };
+      this.lastPower = bands.power;
+      this.ctxInfoCache = this.contextInfo();
+      return bands;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // The visualizer overlay
+  // ---------------------------------------------------------------------------------------
+
+  class VisualizerOverlay {
+    constructor(transport) {
+      this.transport = transport;
+      this.element = null;
+      this.frame = null;
+      this.state = null;
+      this.lastTickAt = performance.now();
+      this.interpolated = 0;
+      this.unsubscribe = null;
+    }
+
+    ensureElement() {
+      if (this.element) return this.element;
+      const element = document.createElement('div');
+      element.className = 'soda-folia-overlay';
+      // The drag-region opt-out is toggled in open()/close(), never left on: this element covers
+      // the whole window even while hidden and app-region ignores pointer-events, so a permanent
+      // no-drag would make Soda's title bar undraggable.
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('title', '汽水音乐 · 音乐可视化');
+      // Not reachable by Tab: once the overlay is closed, the hidden frame must not be able to
+      // hold on to the keyboard focus (that is what made Esc unreachable in the parent page).
+      iframe.tabIndex = -1;
+      iframe.src = new URL(CONFIG.visualizerUrl, window.location.href).toString();
+      diag.createdAt = performance.now();
+      diag.loadFired = false;
+      diag.loadCount = 0;
+      diag.loadMs = null;
+      diag.loadError = false;
+      diag.iframeHref = null;
+      iframe.addEventListener('load', () => {
+        diag.loadCount += 1;
+        diag.loadFired = true;
+        if (diag.loadMs === null) diag.loadMs = Math.round(performance.now() - diag.createdAt);
+        try {
+          diag.iframeHref = iframe.contentWindow ? iframe.contentWindow.location.href : null;
+        } catch (error) {
+          diag.iframeHref = '(跨源，父页不可读)';
+        }
+        log('visualizer iframe load', `${diag.loadMs}ms`, iframe.src);
+      });
+      iframe.addEventListener('error', () => {
+        diag.loadError = true;
+      });
+      element.appendChild(iframe);
+
+      // Mouse-reachable exit. A right-click on the iframe's area is delivered to the iframe's own
+      // document and never reaches the parent, so the overlay also carries a small close button
+      // above the frame. Button click, button right-click and overlay right-click all close.
+      const closeButton = document.createElement('button');
+      closeButton.type = 'button';
+      closeButton.className = 'soda-folia-close';
+      closeButton.textContent = '退出可视化（Esc / 右键）';
+      closeButton.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.close('close-button');
+      });
+      closeButton.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (settings.rightClickExit) this.close('close-button-contextmenu');
+      });
+      element.appendChild(closeButton);
+      element.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (settings.rightClickExit) this.close('overlay-contextmenu');
+      });
+      document.body.appendChild(element);
+      this.element = element;
+      this.iframe = iframe;
+
+      window.addEventListener('message', (event) => {
+        if (event.source !== this.iframe.contentWindow) return;
+        const message = event.data;
+        if (!message || typeof message !== 'object') return;
+        if (message.type === 'diag') {
+          const line = String(message.line || '').slice(0, 160);
+          if (line) {
+            diag.hostLog.push(line);
+            if (diag.hostLog.length > 4) diag.hostLog.shift();
+          }
+          return;
+        }
+        if (message.type === 'modes') {
+          diag.modeList = Array.isArray(message.modes) ? message.modes.slice(0, 40) : [];
+          return;
+        }
+        if (message.type === 'perf') {
+          diag.gpu = String(message.gpu || diag.gpu || '');
+          diag.perf = message;
+          diag.glowQuantized = Boolean(message.glowQuantized);          // The first ~2.5s of a style include its lazy chunk, shader compile and the switch
+          // animation; those samples would make every min look like a stall.
+          if (Number(message.uptime || 0) < 2500) return;
+          const mode = String(message.mode || '?');
+          const bucket = (diag.perfByMode[mode] = diag.perfByMode[mode] || { min: 999, max: 0, sum: 0, n: 0 });
+          bucket.min = Math.min(bucket.min, message.fps);
+          bucket.max = Math.max(bucket.max, message.fps);
+          bucket.sum += message.fps;
+          bucket.n += 1;
+          bucket.last = message.fps;
+          return;
+        }
+        if (message.type === 'ready') {
+          diag.readyCount += 1;
+          diag.readyReceived = true;
+          diag.readyMs = Math.round(performance.now() - (diag.openedAt || diag.createdAt));
+          log('visualizer ready', `${diag.readyMs}ms`);
+        } else if (message.type === 'seek') {
+          this.transport.invoke('player', 'seekSeconds', [message.time]).catch(() => {});
+        } else if (message.type === 'hud') {
+          // F9 pressed while the iframe had the focus: the parent's own F9 listener never fires.
+          if (hud) hud.setVisible(!hud.visible);
+        } else if (message.type === 'benchmark') {
+          this.startBenchmark();
+        } else if (message.type === 'exit') {
+          this.close(`iframe-exit:${message.from || '?'}`);
+        }
+      });
+      return element;
+    }
+
+    open() {
+      this.ensureElement();
+      diag.openedAt = performance.now();
+      this.element.classList.add('is-open');
+      // Only now does the overlay own the window's drag strip (see the stylesheet rule).
+      this.element.style.setProperty('-webkit-app-region', 'no-drag');
+      this.element.style.setProperty('app-region', 'no-drag');
+      this.startPump();
+      log('visualizer opened');
+    }
+
+    close(reason = 'unknown') {
+      if (!this.element) return;
+      // The HUD prints who closed the overlay: a click inside the frame used to close it and the
+      // only way to tell which handler fired was to record the call stack here.
+      diag.closeCount = (diag.closeCount || 0) + 1;
+      diag.closeReason = reason;
+      try {
+        diag.closeStack = String(new Error().stack || '')
+          .split('\n')
+          .slice(1, 4)
+          .map((line) => line.trim().replace(/^at\s+/, '').slice(0, 90));
+      } catch (error) {
+        diag.closeStack = [];
+      }
+      this.element.classList.remove('is-open');
+      // Hand the window's drag strip back to Soda: with the inline no-drag gone, its own topbar
+      // (-webkit-app-region: drag) works again and the window can be moved.
+      this.element.style.removeProperty('-webkit-app-region');
+      this.element.style.removeProperty('app-region');
+      this.stopPump();
+      // The frame keeps the keyboard focus after it is hidden; hand it back to the host page so
+      // the parent document's Esc listener and Soda's own shortcuts work again.
+      try {
+        if (this.iframe && this.iframe.contentWindow) this.iframe.contentWindow.blur();
+        if (this.iframe) this.iframe.blur();
+      } catch (error) {
+        /* cross-origin frame: nothing to do */
+      }
+      window.focus();
+      log('visualizer closed');
+      scheduleSweep();
+    }
+
+    get isOpen() {
+      return Boolean(this.element && this.element.classList.contains('is-open'));
+    }
+
+    /**
+     * F10: walk every registered style once, 6s each, then leave the frame-rate table on screen.
+     * The whole sweep is driven from this side (a timer + one cycle message per style), so it
+     * does not depend on window size, hover positions or which document holds the focus.
+     */
+    startBenchmark(dwellMs = 6000) {
+      if (!this.isOpen) return false;
+      const count = diag.modeList.length;
+      if (!count) return false;
+      diag.perfByMode = {};
+      diag.bench = { running: true, index: 0, count, startedAt: performance.now() };
+      if (hud) hud.setVisible(true);
+      if (this.benchTimer) clearInterval(this.benchTimer);
+      let step = 0;
+      this.benchTimer = setInterval(() => {
+        if (step >= count) {
+          clearInterval(this.benchTimer);
+          this.benchTimer = null;
+          diag.bench.running = false;
+          diag.bench.finishedAt = performance.now();
+          if (hud) hud.refresh();
+          return;
+        }
+        this.post({ type: 'cycle' });
+        step += 1;
+        diag.bench.index = step;
+      }, dwellMs);
+      return true;
+    }
+
+    startPump() {
+      this.stopPump();
+      this.lastTickAt = performance.now();
+
+      // Push state immediately, subscribe to changes, AND poll as a fallback. The poll keeps
+      // the visualizer in sync even if the subscription callback is delayed or missed.
+      const pushFromStore = () => {
+        const startedAt = performance.now();
+        this.transport
+          .getSharedState('player')
+          .then((player) => {
+            diag.transport = { status: 'ok', ms: Math.round(performance.now() - startedAt) };
+            this.pushState(player);
+          })
+          .catch((error) => {
+            const timedOut = Boolean(error && typeof error.message === 'string' && error.message.startsWith('timeout'));
+            diag.transport = { status: timedOut ? 'timeout' : 'error', ms: Math.round(performance.now() - startedAt) };
+            console.warn('[soda-folia] state read failed', error);
+          });
+      };
+      pushFromStore();
+      this.unsubscribe = this.transport.onSharedState('player', (player) => {
+        diag.onUpdateCount += 1;
+        this.pushState(player);
+      });
+      // Poll four times a second: one service-bus round trip is 1-4 ms, and a fresher position is
+      // what keeps the lyric clock from sitting ~100 ms behind the music between polls.
+      this.poll = setInterval(pushFromStore, 250);
+
+      // While paused the frame payload only keeps the clock and the analyser alive; posting
+      // at 60fps then burns CPU in the parent and the iframe for no motion. ~8fps suffices.
+      this.elementSweep = setInterval(sweepNativeElements, 2000);
+      this.tapTimer = setInterval(() => audioTap.reattach(), 1000);
+
+      let frameIndex = 0;
+      // Even cadence, not a time threshold: the host advances the lyric clock itself on every
+      // display frame and only uses these messages as anchors, so 72 Hz (every other frame) is
+      // plenty and keeps the shared main thread free. A time-threshold gate produced alternating
+      // 14/21ms gaps, which is exactly the sort of irregularity that reads as text judder.
+      const tick = () => {
+        frameIndex += 1;
+        const playing = Boolean(this.state && this.state.isPlaying && !this.state.isLoading);
+        const every = playing ? 2 : 12;
+        if (frameIndex % every === 0) {
+          this.pushFrame();
+          diag.pushed += 1;
+        }
+        this.frame = requestAnimationFrame(tick);
+      };
+      this.frame = requestAnimationFrame(tick);
+    }
+
+    stopPump() {
+      if (this.frame) cancelAnimationFrame(this.frame);
+      this.frame = null;
+      if (this.poll) clearInterval(this.poll);
+      this.poll = null;
+      if (this.elementSweep) clearInterval(this.elementSweep);
+      this.elementSweep = null;
+      if (this.tapTimer) clearInterval(this.tapTimer);
+      this.tapTimer = null;
+      if (this.unsubscribe) {
+        this.unsubscribe();
+        this.unsubscribe = null;
+      }
+    }
+
+    pushState(player) {
+      this.state = player;
+      // Anchor for the lyric clock: the moment this snapshot arrived and the position it carried.
+      this.stateAt = performance.now();
+      this.stateBase = Number((player && player.progressSeconds) || 0);
+      // A briefly false isPlaying freezes the lyric clock in the frame and then makes it jump —
+      // exactly the "text twitches while the animation runs" symptom. Count the flips.
+      const playingNow = Boolean(player && player.isPlaying && !player.isLoading);
+      if (this.lastPlayingFlag !== undefined && this.lastPlayingFlag !== playingNow) diag.playFlips += 1;
+      this.lastPlayingFlag = playingNow;
+      const detail = player && player.mediaDetail;
+      const playable = detail && detail.playable;
+      const lyrics = detail && detail.lyrics;
+      const artists = playable && Array.isArray(playable.artists) ? playable.artists : [];
+      const coverInfo = playable && (playable.cover_url || (playable.album && playable.album.url_cover));
+
+      diag.lyricContentChars = lyrics && typeof lyrics.content === 'string' ? lyrics.content.length : 0;
+      diag.lyricTranslationChars =
+        lyrics && lyrics.translations && typeof lyrics.translations.cn === 'string'
+          ? lyrics.translations.cn.length
+          : 0;
+      diag.lyricSample =
+        lyrics && typeof lyrics.content === 'string' ? lyrics.content.slice(0, 60) : null;
+
+      this.post({
+        type: 'state',
+        state: {
+          song: playable
+            ? {
+                id: String(playable.id || player.mediaId || ''),
+                name: String(playable.name || (playable.track && playable.track.title) || ''),
+                artist: artists.map((a) => String((a && a.name) || '')).filter(Boolean).join(', '),
+                album: String((playable.album && playable.album.title) || ''),
+                coverUrl: coverInfo ? this.buildCoverUrl(coverInfo) : null,
+                durationSeconds: Number(playable.duration || 0) / 1000 || Number(player.durationSeconds || 0),
+              }
+            : null,
+          isPlaying: Boolean(player && player.isPlaying),
+          isLoading: Boolean(player && player.isLoading),
+          progressSeconds: Number((player && player.progressSeconds) || 0),
+          durationSeconds: Number((player && player.durationSeconds) || 0),
+          lyricContent:
+            lyrics && typeof lyrics.content === 'string' && lyrics.content.trim() ? lyrics.content : null,
+          lyricTranslation:
+            lyrics && lyrics.translations && typeof lyrics.translations.cn === 'string' && lyrics.translations.cn.trim()
+              ? lyrics.translations.cn
+              : null,
+        },
+      });
+    }
+
+    buildCoverUrl(info) {
+      const base = info.urls && info.urls[0];
+      if (!base) return null;
+      if (!info.uri) return base;
+      const width = 800;
+      const template = info.template_prefix
+        ? `${info.template_prefix}-crop-center:${width}:${width}.jpg`
+        : `c5_${width}x${width}.jpg`;
+      return `${base}${info.uri}~${template}`;
+    }
+
+    pushFrame() {
+      if (!this.isOpen || !this.iframe || !this.iframe.contentWindow) return;
+      const state = this.state;
+      const now = performance.now();
+      const playing = Boolean(state && state.isPlaying && !state.isLoading);
+      const base = Number((state && state.progressSeconds) || 0);
+      const track = String((state && state.mediaId) || '');
+
+      // The lyric clock. The old version was `base + (now - lastPush)` with lastPush updated every
+      // frame: between the 1s polls the value sat at base + one frame and then jumped a full second
+      // when the poll refreshed it. The scene kept animating on its own rAF (smooth) while the text
+      // visibly twitched — the "字幕抽搐" bug. Now the clock advances with real time every frame and
+      // is only gently pulled toward the polled position, so it never steps.
+      if (playing) {
+        // Prefer the media element's own position: it IS the audio, so the text cannot run late or
+        // early relative to the sound. It may be quantized, so we still advance locally each frame
+        // and only pull toward it — never step onto it.
+        const media = playbackTime();
+        const stateTarget = base + (this.stateAt ? (now - this.stateAt) / 1000 : 0);
+        const target = media !== null ? media : stateTarget;
+        diag.clockSource = media !== null ? 'media' : 'state';
+        diag.clockErrorMs = Math.round((target - this.interpolated) * 1000);
+
+        const elapsed = this.lastPushAt ? (now - this.lastPushAt) / 1000 : 0;
+        this.interpolated += Math.min(elapsed, 0.25);
+        const err = target - this.interpolated;
+        const resync = this.clockTrack !== track || Math.abs(err) > 1.5;
+        if (resync) {
+          this.interpolated = target;
+        } else if (err > 0) {
+          // Catch up only (never step back). The gain is high enough to erase a 100 ms deficit in
+          // ~3 frames, because a persistent deficit is exactly "text half a beat behind the song".
+          this.interpolated += err > 0.25 ? err : err * 0.35;
+        }
+        this.clockTrack = track;
+      } else {
+        this.interpolated = base;
+        this.clockTrack = track;
+        diag.clockSource = 'paused';
+      }
+      this.lastPushAt = now;
+
+      const bands = audioTap.sample();
+      // Look for level jitter: a jump between consecutive frames at 144 Hz is not "music".
+      const powerNow = bands.power;
+      if (this.lastPowerFrame !== undefined && Math.abs(powerNow - this.lastPowerFrame) > 0.35) {
+        diag.powerJumps += 1;
+      }
+      this.lastPowerFrame = powerNow;
+      diag.powerMin = Math.min(diag.powerMin === null ? 1 : diag.powerMin, powerNow);
+      diag.powerMax = Math.max(diag.powerMax === null ? 0 : diag.powerMax, powerNow);
+      diag.tapSwitches = audioTap.tapSwitches || 0;
+      // The spectrum array is the only fat part of the payload (1 KiB per frame, cloned by
+      // postMessage). Nothing in the styles needs it above ~72 Hz, so it rides every other frame
+      // while the clock and the band levels still go out every frame.
+      this.frameSeq = (this.frameSeq || 0) + 1;
+      const sendSpectrum = this.frameSeq % 2 === 1;
+      const payload = {
+        type: 'frame',
+        time: this.interpolated,
+        power: bands.power,
+        bass: bands.bass,
+        lowMid: bands.lowMid,
+        mid: bands.mid,
+        vocal: bands.vocal,
+        treble: bands.treble,
+      };
+      if (sendSpectrum && bands.spectrum && bands.spectrum.length) payload.spectrum = bands.spectrum.slice();
+      this.post(payload);
+    }
+
+    post(message) {
+      try {
+        this.iframe.contentWindow.postMessage(message, '*');
+      } catch (error) {
+        /* the frame may not be ready */
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Native element tap (captureStream) + cover effects + boot
+  // ---------------------------------------------------------------------------------------
+
+  // Soda's audible <audio> element may play natively, without any MediaElementSource, so the
+  // createMediaElementSource patch never sees it. captureStream() copies the element's audio
+  // into a MediaStream we can analyse WITHOUT touching the element's own output path.
+  const tappedElements = new WeakSet();
+  let elementContext = null;
+  // Media elements we have seen playing. Their `currentTime` is the true audio position — the best
+  // clock for the lyrics, because it needs no polling and cannot lag behind the sound.
+  const mediaElements = [];
+
+  function rememberMediaElement(element) {
+    if (!(element instanceof HTMLMediaElement)) return;
+    if (!mediaElements.includes(element)) {
+      mediaElements.push(element);
+      if (mediaElements.length > 6) mediaElements.shift();
+    }
+  }
+
+  /** The playing element's position in seconds, or null when nothing is playing. */
+  function playbackTime() {
+    for (let i = mediaElements.length - 1; i >= 0; i -= 1) {
+      const element = mediaElements[i];
+      try {
+        if (!element.paused && !element.ended && element.readyState >= 2 && element.currentTime > 0) {
+          return element.currentTime;
+        }
+      } catch (error) {
+        /* a detached element */
+      }
+    }
+    return null;
+  }
+
+  function tapNativeElement(element) {
+    if (!(element instanceof HTMLMediaElement)) return;
+    rememberMediaElement(element);
+    if (tappedElements.has(element)) return;
+    if (typeof element.captureStream !== 'function') return;
+    tappedElements.add(element);
+    try {
+      const stream = element.captureStream();
+      const hasAudio = stream && Array.isArray(stream.getAudioTracks()) && stream.getAudioTracks().length > 0;
+      if (!hasAudio) return;
+      if (!elementContext) elementContext = new AudioContext();
+      if (elementContext.state !== 'running') elementContext.resume().catch(() => {});
+      audioTap.attach(elementContext, elementContext.createMediaStreamSource(stream));
+    } catch (error) {
+      console.warn('[soda-folia] native element tap failed', error);
+    }
+  }
+
+  function sweepNativeElements() {
+    if (!overlay || !overlay.isOpen) return;
+    document.querySelectorAll('audio, video').forEach((element) => {
+      rememberMediaElement(element);
+      if (!element.paused && !element.ended && element.currentTime > 0) tapNativeElement(element);
+    });
+
+  }
+
+  let overlay = null;
+  let hud = null;
+  let armedCover = null;
+  let armTimer = null;
+
+  // Set up the transport and audio tap at script-execution time, BEFORE the app's module
+  // bundle runs. The app registers its `receiveTransport` callback during module evaluation,
+  // so the wrapper has to be installed now — waiting for DOMContentLoaded would be too late
+  // and we would never observe the service bus's replies.
+  const transport = new PiggybackTransport();
+  const audioTap = new AudioTap();
+  transport.install();
+  audioTap.install();
+
+  function markCover(element) {
+    if (element.getAttribute('data-soda-folia-cover') === '1') return;
+    element.setAttribute('data-soda-folia-cover', '1');
+    element.classList.add('soda-folia-cover');
+    // The ripple and the armed hint are positioned against the cover, and the hover z-index
+    // needs a positioned box. Only touch inline styles when Soda leaves the box static / unclipped.
+    const computed = window.getComputedStyle(element);
+    if (computed.position === 'static') element.style.position = 'relative';
+    if (computed.overflow === 'visible') element.style.overflow = 'hidden';
+    // The .tilt-s interaction contract, inline so no scoped rule can take it away.
+    element.style.transformStyle = 'preserve-3d';
+    element.style.transition = 'transform 0.15s';
+  }
+
+  function sweepCovers() {
+    if (overlay && overlay.isOpen) return; // the covers sit behind an opaque frame
+    const startedAt = performance.now();
+    document.querySelectorAll(CONFIG.coverSelectors).forEach(markCover);
+    if (armedCover && !document.contains(armedCover)) disarmCover();
+    diag.sweeps += 1;
+    diag.sweepMs += performance.now() - startedAt;
+  }
+
+  /**
+   * Soda mutates its own DOM constantly (the lyric highlight, the progress bar, hover states).
+   * Sweeping on every mutation meant a full-document querySelectorAll with 9 selectors several
+   * dozen times per second on the same main thread the visualizer renders on — a permanent tax
+   * that showed up as "everything feels laggy even when the picture is still".
+   * One coalesced sweep per 500ms is plenty: a cover only has to be marked before the first
+   * pointerover on it, and pointerover itself marks it synchronously.
+   */
+  let sweepTimer = null;
+  const SWEEP_MIN_INTERVAL_MS = 500;
+
+  function scheduleSweep() {
+    if (sweepTimer !== null) return;
+    sweepTimer = setTimeout(() => {
+      sweepTimer = null;
+      sweepCovers();
+    }, SWEEP_MIN_INTERVAL_MS);
+  }
+
+  function spawnRipple(element, clientX, clientY) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const ripple = document.createElement('span');
+    ripple.className = 'soda-folia-ripple';
+    ripple.style.left = `${clientX - rect.left}px`;
+    ripple.style.top = `${clientY - rect.top}px`;
+    ripple.style.width = `${CONFIG.rippleSize}px`;
+    ripple.style.height = `${CONFIG.rippleSize}px`;
+    element.appendChild(ripple);
+    setTimeout(() => ripple.remove(), CONFIG.rippleDuration * 1000);
+  }
+
+  function onPointerOver(event) {
+    if (!(event.target instanceof Element)) return;
+    const cover = event.target.closest(CONFIG.coverSelectors);
+    if (cover) markCover(cover);
+  }
+
+  // --- .tilt-s hover: the 3D tilt that follows the pointer ---------------------------------
+  // CSS side (installStyles + markCover): transform-style: preserve-3d; transition: 0.15s.
+  // JS side: pointermove writes rotateX/rotateY from the pointer's position inside the cover
+  // so the cover tips toward the cursor; pointerout resets it. The 0.15s transition eases both
+  // the follow and the return, exactly the .tilt-s behaviour.
+  const TILT = { maxDeg: 9, perspective: 700, scale: 1.04 };
+
+  function tiltCover(cover, clientX, clientY) {
+    if (!settings.tilt) return;
+    const rect = cover.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = (clientX - rect.left) / rect.width - 0.5;
+    const py = (clientY - rect.top) / rect.height - 0.5;
+    const rotateY = px * 2 * TILT.maxDeg;
+    const rotateX = -py * 2 * TILT.maxDeg;
+    cover.classList.add('is-tilting');
+    cover.style.transform =
+      'perspective(' + TILT.perspective + 'px) ' +
+      'rotateX(' + rotateX.toFixed(2) + 'deg) ' +
+      'rotateY(' + rotateY.toFixed(2) + 'deg) ' +
+      'scale(' + TILT.scale + ')';
+  }
+
+  function untiltCover(cover) {
+    cover.classList.remove('is-tilting');
+    cover.style.transform = '';
+  }
+
+  // --- .press + .drag-rotate ----------------------------------------------------------------
+  // pointerdown puts the cover "down" like a physical key (scale + a shorter bottom shadow), and
+  // dragging it rotates it in 3D (that is what transform-style: preserve-3d is for). A drag never
+  // counts as a click: past the movement threshold the following click is swallowed so the cover
+  // is not armed/opened by accident.
+  const DRAG = { degPerPx: 0.45, maxDeg: 34, threshold: 5, perspective: 700 };
+  let press = null;
+  let swallowNextClick = false;
+
+  function pressScale(cover) {
+    const computed = window.getComputedStyle(cover);
+    const knob = computed.getPropertyValue('--scale').trim() || computed.getPropertyValue('--soda-folia-press-scale').trim();
+    const value = Number.parseFloat(knob);
+    return Number.isFinite(value) && value > 0.5 && value < 1 ? value : 0.92;
+  }
+
+  function writePressTransform(cover, rotateX = 0, rotateY = 0, pressed = true) {
+    const scale = pressed ? pressScale(cover) : 1;
+    const lift = pressed ? ' translateY(4px)' : '';
+    cover.style.transform =
+      'perspective(' + DRAG.perspective + 'px) ' +
+      'rotateX(' + rotateX.toFixed(2) + 'deg) ' +
+      'rotateY(' + rotateY.toFixed(2) + 'deg) ' +
+      'scale(' + scale + ')' + lift;
+  }
+
+  function onPointerDown(event) {
+    if (!(event.target instanceof Element) || event.button !== 0) return;
+    const cover = event.target.closest(CONFIG.coverSelectors);
+    if (!cover) return;
+    if (!settings.press && !settings.dragRotate) return;
+    markCover(cover);
+    press = {
+      cover,
+      startX: event.clientX,
+      startY: event.clientY,
+      rotateX: 0,
+      rotateY: 0,
+      dragging: false,
+      pointerId: event.pointerId,
+    };
+    cover.classList.add('is-press', 'is-tilting');
+    writePressTransform(cover);
+  }
+
+  function onPointerMovePress(event) {
+    if (!press) return;
+    const dx = event.clientX - press.startX;
+    const dy = event.clientY - press.startY;
+    if (!press.dragging && Math.hypot(dx, dy) > DRAG.threshold) {
+      if (!settings.dragRotate) return;
+      press.dragging = true;
+      press.cover.style.cursor = 'grabbing';
+    }
+    if (!press.dragging) return;
+    press.rotateY = Math.max(-DRAG.maxDeg, Math.min(DRAG.maxDeg, dx * DRAG.degPerPx));
+    press.rotateX = Math.max(-DRAG.maxDeg, Math.min(DRAG.maxDeg, -dy * DRAG.degPerPx));
+    writePressTransform(press.cover, press.rotateX, press.rotateY, true);
+  }
+
+  function endPress() {
+    if (!press) return;
+    const { cover, dragging } = press;
+    press = null;
+    cover.classList.remove('is-press');
+    if (dragging) {
+      // A drag is not a click: the click event that follows would otherwise arm or open.
+      swallowNextClick = true;
+      window.setTimeout(() => {
+        swallowNextClick = false;
+      }, 400);
+      // Ease back to flat (the 0.2s transform transition does the work).
+      cover.classList.remove('is-tilting');
+      cover.style.transform = '';
+    } else {
+      // A plain press: keep the hover tilt until the pointer leaves.
+      untiltCover(cover);
+    }
+  }
+
+  // Native image dragging would fight the 3D drag.
+  function onDragStart(event) {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest(CONFIG.coverSelectors)) event.preventDefault();
+  }
+
+  function onPointerMove(event) {
+    // While a press/drag owns the cover, the pointer-follow tilt stays out of the way.
+    if (press && press.cover) {
+      onPointerMovePress(event);
+      return;
+    }
+    if (!(event.target instanceof Element)) return;
+    const cover = event.target.closest(CONFIG.coverSelectors);
+    if (cover) {
+      markCover(cover);
+      tiltCover(cover, event.clientX, event.clientY);
+    }
+  }
+
+  function onPointerOut(event) {
+    if (press) return;
+    if (!(event.target instanceof Element)) return;
+    const cover = event.target.closest(CONFIG.coverSelectors);
+    if (!cover) return;
+    if (event.relatedTarget && cover.contains(event.relatedTarget)) return;
+    untiltCover(cover);
+  }
+
+  function disarmCover() {
+    if (armTimer) {
+      clearTimeout(armTimer);
+      armTimer = null;
+    }
+    if (armedCover) {
+      armedCover.classList.remove('is-armed');
+      const hint = armedCover.querySelector(':scope > .soda-folia-armed-hint');
+      if (hint) hint.remove();
+    }
+    armedCover = null;
+  }
+
+  function armCover(cover) {
+    disarmCover();
+    armedCover = cover;
+    cover.classList.add('is-armed');
+    const hint = document.createElement('span');
+    hint.className = 'soda-folia-armed-hint';
+    hint.textContent = CONFIG.armedHintText;
+    hint.style.pointerEvents = 'none';
+    cover.appendChild(hint);
+    armTimer = setTimeout(disarmCover, armTimeoutMs());
+  }
+
+  function onClick(event) {
+    // A drag just ended on this cover: the gesture was a rotate, not a click.
+    if (swallowNextClick) {
+      swallowNextClick = false;
+      return;
+    }
+    if (!(event.target instanceof Element)) return;
+    const cover = event.target.closest(CONFIG.coverSelectors);
+    if (!cover) {
+      // Any click outside the armed cover lapses the arm.
+      if (armedCover) disarmCover();
+      return;
+    }
+    markCover(cover);
+    spawnRipple(cover, event.clientX, event.clientY);
+
+    if (armedCover === cover) {
+      // Second click on the same cover inside the window: this one is ours alone.
+      disarmCover();
+      event.preventDefault();
+      event.stopPropagation();
+      if (!overlay) return;
+      if (overlay.isOpen) overlay.close('armed-click');
+      else overlay.open();
+      return;
+    }
+
+    // First click: ripple only. No preventDefault / no stopPropagation, so Soda's own handler
+    // still runs; the cover is armed for CONFIG.armTimeoutMs.
+    armCover(cover);
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Debug HUD (bottom-left, above the overlay, pointer-events: none)
+  // ---------------------------------------------------------------------------------------
+
+  function hudValue(value) {
+    return value === undefined || value === null || value === '' ? '-' : String(value);
+  }
+
+  function playerSummary() {
+    const player = overlay ? overlay.state : null;
+    if (!player) {
+      return { mediaId: '-', isPlaying: '-', isLoading: '-', progress: '-', duration: '-', name: '-' };
+    }
+    const playable = player.mediaDetail && player.mediaDetail.playable;
+    const yesNo = (value) => (typeof value === 'boolean' ? (value ? '是' : '否') : '-');
+    const seconds = (value) => (typeof value === 'number' && isFinite(value) ? `${value.toFixed(1)}s` : '-');
+    return {
+      mediaId: hudValue(player.mediaId),
+      isPlaying: yesNo(player.isPlaying),
+      isLoading: yesNo(player.isLoading),
+      progress: seconds(player.progressSeconds),
+      duration: seconds(player.durationSeconds),
+      name: hudValue(playable && (playable.name || (playable.track && playable.track.title))),
+    };
+  }
+
+  /** One line per style that has been on screen for at least one sample: `min/avg fps`. */
+  function perfLines() {
+    const entries = Object.entries(diag.perfByMode);
+    if (!entries.length) return ['FPS 采样：尚无（打开后每秒采样一次）'];
+    const cells = entries.map(([mode, b]) => `${mode} ${b.min}/${Math.round(b.sum / Math.max(1, b.n))}${b.n > 2 ? `×${b.n}` : ''}`);
+    const lines = [];
+    for (let i = 0; i < cells.length; i += 3) lines.push(`FPS 采样：${cells.slice(i, i + 3).join(' · ')}`);
+    return lines;
+  }
+
+  function hudText() {
+    // After a finished F10 sweep the panel becomes the report itself: the per-style frame rates
+    // are the only thing worth reading, and the long diagnostic block would push half of them
+    // out of the visible area. It expires after half a minute so the report never hides the
+    // normal diagnostics for the rest of the session.
+    if (diag.bench && diag.bench.finishedAt && performance.now() - diag.bench.finishedAt < 30000) {
+      const p = diag.perf || {};
+      return [
+        `[soda-folia 帧率巡测] ${diag.bench.count} 个样式 · 每个停留 6s · 取预热后的 1s 采样`,
+        `画面 ${p.width || '?'}x${p.height || '?'}@${p.dpr || '?'} · GPU=${hudValue(diag.gpu)}`,
+        ...perfLines(),
+      ].join('\n');
+    }    const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    const player = playerSummary();
+    const iframe = overlay ? overlay.iframe : null;
+    const opened = Boolean(overlay && overlay.isOpen);
+    const elapsed = (since) => (since ? `${Math.round(performance.now() - since)}ms` : '-');
+
+    const loadLine = diag.loadFired
+      ? `已触发 · 耗时 ${diag.loadMs}ms（累计 ${diag.loadCount} 次）`
+      : diag.createdAt
+        ? `未触发（创建后 ${elapsed(diag.createdAt)}）`
+        : '未触发（iframe 尚未创建）';
+    const readyLine = diag.readyReceived
+      ? `已收到 · 距最近一次打开 ${diag.readyMs}ms（累计 ${diag.readyCount} 次）`
+      : diag.openedAt
+        ? `未收到（打开后 ${elapsed(diag.openedAt)}）`
+        : '未收到（尚未打开过可视化）';
+    const transportLine = `${diag.transport.status}${diag.transport.ms === null ? '' : ` · ${diag.transport.ms}ms`}`;
+    const power = audioTap.lastPower;
+    const marked = document.querySelectorAll('.soda-folia-cover[data-soda-folia-cover="1"]').length;
+
+    return [
+      `[soda-folia 调试] ${now} · 可视化：${opened ? '打开' : '关闭'}`,
+      `iframe URL：${hudValue(iframe ? iframe.src : null)}`,
+      `iframe 实际 href：${hudValue(diag.iframeHref)}`,
+      `iframe load：${loadLine}`,
+      `ready 消息：${readyLine}`,
+      `transport get(player)：${transportLine} · onUpdate 回调：${diag.onUpdateCount} 次`,
+      `player：mediaId=${player.mediaId} · isPlaying=${player.isPlaying} · isLoading=${player.isLoading}`,
+      `player：进度=${player.progress} · 时长=${player.duration} · 歌名=${player.name}`,
+      `音频：analyser=${audioTap.taps.length ? `已挂 ${audioTap.taps.length} 个源` : '未挂上'} · 最近 power=${power === null ? '-' : power.toFixed(3)}` +
+        (audioTap.ctxInfoCache ? ` · ctx=${audioTap.ctxInfoCache.state} t=${audioTap.ctxInfoCache.t}s` : ''),
+      `歌词：内容=${diag.lyricContentChars === null ? '-' : `${diag.lyricContentChars} 字`} · 翻译=${diag.lyricTranslationChars === null ? '-' : `${diag.lyricTranslationChars} 字`}`,
+      ...(diag.lyricSample ? [`歌词开头：${diag.lyricSample}`] : []),
+      `FPS：${diag.perf ? diag.perf.fps : '-'} · 画面 ${diag.perf ? `${diag.perf.width}x${diag.perf.height}@${diag.perf.dpr}` : '-'} · GPU=${hudValue(diag.gpu)}`,
+      `字幕时钟：Δt 平均 ${diag.perf && diag.perf.timeJitter ? diag.perf.timeJitter.mean : '-'}ms · 最大 ${diag.perf && diag.perf.timeJitter ? diag.perf.timeJitter.max : '-'}ms · >40ms 停顿 ${diag.perf && diag.perf.timeJitter ? diag.perf.timeJitter.stalls : '-'} 次/s`,
+      `字幕每帧步进：平均 ${diag.perf && diag.perf.clockStep ? diag.perf.clockStep.mean : '-'}ms · 最大 ${diag.perf && diag.perf.clockStep ? diag.perf.clockStep.max : '-'}ms · >40ms 跳变 ${diag.perf && diag.perf.clockStep ? diag.perf.clockStep.stalls : '-'} 次/s · 倒退 ${diag.perf && diag.perf.clockStep ? diag.perf.clockStep.back : '-'} 次/s`,
+      `时钟源：${hudValue(diag.clockSource)} · 与媒体差 ${diag.clockErrorMs === undefined ? '-' : `${diag.clockErrorMs}ms`} · 辉光量化=${diag.glowQuantized ? '开' : '关'}`,
+      `帧节奏：帧间隔平均 ${diag.perf && diag.perf.frameGap ? diag.perf.frameGap.mean : '-'}ms · 最长 ${diag.perf && diag.perf.frameGap ? diag.perf.frameGap.max : '-'}ms · >40ms 卡帧 ${diag.perf && diag.perf.frameGap ? diag.perf.frameGap.big : '-'} 次/s`,
+      `音频稳定：power ${diag.rate2 && diag.rate2.powerMin !== null ? `${diag.rate2.powerMin}~${diag.rate2.powerMax}` : '-'} · 选源切换 ${diag.rate2 ? diag.rate2.tapSwitch : '-'} 次/s · 大幅跳变 ${diag.rate2 ? diag.rate2.powerJump : '-'} 次/s · isPlaying 翻转 ${diag.rate2 ? diag.rate2.playFlip : '-'} 次/s`,
+      `巡测：${diag.bench ? (diag.bench.running ? `进行中 ${diag.bench.index}/${diag.bench.count}` : `完成 ${diag.bench.count}/${diag.bench.count}`) : '未开始（F10 开始）'}`,
+      `主页面开销：推流 ${diag.rate ? diag.rate.push : '-'} 次/s · 封面扫描 ${diag.rate ? diag.rate.sweep : '-'} 次/s（${diag.rate ? diag.rate.sweepMs : '-'} ms/s）`,
+      `封面：已标记 ${marked} 个 · armed=${armedCover ? '是' : '否'}`,
+      `关闭：${diag.closeCount || 0} 次 · 最近原因=${hudValue(diag.closeReason)}` +
+        (diag.closeStack && diag.closeStack.length ? ` · ${diag.closeStack[0]}` : ''),
+      ...diag.hostLog.map((line) => `host: ${line}`),
+      ...perfLines(),
+    ].join('\n');
+  }
+
+  class DebugHud {
+    constructor() {
+      this.element = null;
+      this.timer = null;
+      this.visible = false;
+    }
+
+    start() {
+      if (!this.element) {
+        const pre = document.createElement('pre');
+        pre.className = 'soda-folia-hud';
+        pre.id = 'soda-folia-hud';
+        // Hidden by default now that the integration works; F9 (or
+        // window.__sodaFolia.hud(true)) brings it back for diagnosis.
+        pre.style.display = 'none';
+        document.body.appendChild(pre);
+        this.element = pre;
+      }
+      if (this.timer) return;
+      this.timer = setInterval(() => this.refresh(), CONFIG.hudIntervalMs);
+    }
+
+    refresh() {
+      if (!this.element || !this.visible) return;
+      this.trackRate();
+      this.element.textContent = hudText();
+      // The panel can grow past its max-height; keep the newest lines visible.
+      this.element.scrollTop = this.element.scrollHeight;
+    }
+
+    /** Turns the running counters into "per second" numbers for the HUD. */
+    trackRate() {
+      const now = performance.now();
+      if (this.lastRateAt) {
+        const dt = Math.max(0.001, (now - this.lastRateAt) / 1000);
+        diag.rate = {
+          push: Math.round((diag.pushed - (this.lastPushed || 0)) / dt),
+          sweep: Math.round((diag.sweeps - (this.lastSweeps || 0)) / dt),
+          sweepMs: Math.round((diag.sweepMs - (this.lastSweepMs || 0)) / dt),
+        };
+      }
+      this.lastRateAt = now;
+      this.lastPushed = diag.pushed;
+      this.lastSweeps = diag.sweeps;
+      this.lastSweepMs = diag.sweepMs;
+      // Audio/state stability, also per second.
+      const dt2 = Math.max(0.001, (now - (this.lastRate2At || now - 1000)) / 1000);
+      diag.rate2 = {
+        tapSwitch: Math.round(((diag.tapSwitches || 0) - (this.lastTapSwitches || 0)) / dt2),
+        powerJump: Math.round(diag.powerJumps / dt2),
+        playFlip: Math.round(diag.playFlips / dt2),
+        powerMin: diag.powerMin === null ? null : Math.round(diag.powerMin * 100) / 100,
+        powerMax: diag.powerMax === null ? null : Math.round(diag.powerMax * 100) / 100,
+      };
+      this.lastRate2At = now;
+      this.lastTapSwitches = diag.tapSwitches || 0;
+      diag.powerJumps = 0;
+      diag.playFlips = 0;
+      diag.powerMin = null;
+      diag.powerMax = null;
+    }
+
+    setVisible(visible) {
+      this.visible = Boolean(visible);
+      if (!this.element) return;
+      this.element.style.display = this.visible ? '' : 'none';
+      if (this.visible) this.refresh();
+    }
+  }
+
+  function onEscape(event) {
+    if (event.key !== 'Escape' || !overlay || !overlay.isOpen) return;
+    event.preventDefault();
+    event.stopPropagation();
+    overlay.close('esc');
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // SoDalia page inside Soda's settings route
+  // ---------------------------------------------------------------------------------------
+  // Soda's settings page (pages/Setting.vue) is a list of `.menu-item` blocks with a matching
+  // `.nav-item` per block. We append our own to both: the nav entry scrolls to our block, and the
+  // block is written here because the settings live in this script, not in Soda's stores.
+  // The nodes are cloned from Soda's own, so its scoped CSS (the data-v-* attribute) still applies.
+
+  function sodaliaRow(label, hint, control) {
+    const row = document.createElement('div');
+    row.className = 'sodalia-row';
+    const text = document.createElement('div');
+    text.className = 'sodalia-row-text';
+    const name = document.createElement('span');
+    name.className = 'sodalia-row-label';
+    name.textContent = label;
+    text.appendChild(name);
+    if (hint) {
+      const note = document.createElement('span');
+      note.className = 'sodalia-row-hint';
+      note.textContent = hint;
+      text.appendChild(note);
+    }
+    row.append(text, control);
+    return row;
+  }
+
+  function sodaliaCard(title, rows) {
+    const card = document.createElement('div');
+    card.className = 'sodalia-card';
+    const head = document.createElement('div');
+    head.className = 'sodalia-card-title';
+    head.textContent = title;
+    card.appendChild(head);
+    rows.forEach((row) => card.appendChild(row));
+    return card;
+  }
+
+  function sodaliaSwitch(key) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'sodalia-check';
+    input.checked = Boolean(settings[key]);
+    input.setAttribute('aria-label', key);
+    input.addEventListener('change', () => {
+      settings[key] = input.checked;
+      persistSettings();
+    });
+    return input;
+  }
+
+  function sodaliaKeys() {
+    const wrap = document.createElement('div');
+    wrap.className = 'sodalia-keys';
+    ['F7', 'F8', 'F9', 'F10', 'Esc', '双击封面', '右键'].forEach((label) => {
+      const key = document.createElement('span');
+      key.className = 'sodalia-key';
+      key.textContent = label;
+      wrap.appendChild(key);
+    });
+    return wrap;
+  }
+
+  function sodaliaLink(href, text) {
+    const link = document.createElement('a');
+    link.className = 'sodalia-link';
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.textContent = text;
+    return link;
+  }
+
+  /** 磁吸文字：每个字符一个 span，靠近指针时朝指针方向偏移（.mag-text span 的过渡负责回弹）。 */
+  function buildMagText(text) {
+    const wrap = document.createElement('div');
+    wrap.className = 'mag-text';
+    wrap.setAttribute('aria-label', text);
+    Array.from(text).forEach((character) => {
+      const span = document.createElement('span');
+      if (character === ' ') {
+        span.className = 'is-space';
+        span.innerHTML = '&nbsp;';
+      } else {
+        span.textContent = character;
+      }
+      wrap.appendChild(span);
+    });
+
+    const letters = () => Array.from(wrap.querySelectorAll('span'));
+    wrap.addEventListener('pointermove', (event) => {
+      letters().forEach((span) => {
+        const rect = span.getBoundingClientRect();
+        const dx = event.clientX - (rect.left + rect.width / 2);
+        const dy = event.clientY - (rect.top + rect.height / 2);
+        const distance = Math.hypot(dx, dy) || 1;
+        const pull = Math.max(0, 1 - distance / 90);
+        const shift = pull * 7;
+        span.style.transform = `translate(${((dx / distance) * shift).toFixed(2)}px, ${((dy / distance) * shift).toFixed(2)}px)`;
+      });
+    });
+    wrap.addEventListener('pointerleave', () => {
+      letters().forEach((span) => {
+        span.style.transform = '';
+      });
+    });
+    return wrap;
+  }
+
+  function sodaliaButton(label, className, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `sodalia-btn ${className}`.trim();
+    button.textContent = label;
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  /**
+   * 卸载 / 重装。
+   *
+   * The renderer cannot rewrite the asar it was loaded from, so "uninstall" means: stop taking
+   * over the page (no cover effects, no overlay, no shortcuts) from the next start on, drop
+   * everything injected right now, and print the one command that restores the official file.
+   * "Reinstall" clears that flag and reloads the page, which re-runs this script.
+   */
+  function uninstallSodalia(statusNode) {
+    try {
+      localStorage.setItem(DISABLED_KEY, '1');
+    } catch (error) {
+      /* storage blocked: the session still tears down below */
+    }
+    try {
+      if (overlay) overlay.close('uninstall');
+    } catch (error) {
+      /* the overlay may not exist */
+    }
+    const element = document.querySelector('.soda-folia-overlay');
+    if (element) element.remove();
+    const hudElement = document.getElementById('soda-folia-hud');
+    if (hudElement) hudElement.remove();
+    document.querySelectorAll('[data-soda-folia-cover="1"]').forEach((cover) => {
+      cover.removeAttribute('data-soda-folia-cover');
+      cover.classList.remove('soda-folia-cover', 'is-tilting', 'is-armed');
+      cover.style.transform = '';
+    });
+    if (statusNode) {
+      statusNode.textContent =
+        '已卸载：本页面的接管已停止，下次启动汽水不会再注入。要彻底恢复官方原版，请关闭汽水后执行：' +
+        'Copy-Item "D:\\Soda Music\\3.9.0\\resources\\main.asar.backup-original" "D:\\Soda Music\\3.9.0\\resources\\main.asar" -Force';
+    }
+  }
+
+  function reinstallSodalia() {
+    try {
+      localStorage.removeItem(DISABLED_KEY);
+    } catch (error) {
+      /* storage blocked */
+    }
+    window.location.reload();
+  }
+
+  function buildSodaliaPage() {
+    const page = document.createElement('div');
+    page.className = 'sodalia-page';
+
+    // 这一栏只放 SODALIA BY SHIRAKAWAFM 的磁吸字样 + 卸载 / 重装。
+    const hero = document.createElement('div');
+    hero.className = 'sodalia-hero';
+    const badge = document.createElement('div');
+    badge.className = 'sodalia-badge';
+    badge.textContent = 'SD';
+    const status = document.createElement('div');
+    status.className = 'sodalia-status';
+    const actions = document.createElement('div');
+    actions.className = 'sodalia-actions';
+
+    const installButton = sodaliaButton('重装', '', () => reinstallSodalia());
+    let confirming = false;
+    const uninstallButton = sodaliaButton('卸载', 'is-danger', () => {
+      if (!confirming) {
+        confirming = true;
+        uninstallButton.textContent = '确认卸载';
+        uninstallButton.classList.add('is-confirm');
+        window.setTimeout(() => {
+          confirming = false;
+          uninstallButton.textContent = '卸载';
+          uninstallButton.classList.remove('is-confirm');
+        }, 4000);
+        return;
+      }
+      uninstallSodalia(status);
+      uninstallButton.textContent = '已卸载';
+      uninstallButton.disabled = true;
+    });
+    if (sodaliaDisabled()) {
+      uninstallButton.textContent = '已卸载';
+      uninstallButton.disabled = true;
+      status.textContent = '当前处于卸载状态：封面效果与可视化不会启动。点「重装」恢复。';
+    }
+    actions.append(installButton, uninstallButton);
+    hero.append(badge, buildMagText(`SODALIA BY ${SODALIA.author}`), actions);
+    page.appendChild(hero);
+    page.appendChild(status);
+
+    // 封面交互
+    const armInput = document.createElement('input');
+    armInput.type = 'number';
+    armInput.className = 'sodalia-input';
+    armInput.min = '1';
+    armInput.max = '8';
+    armInput.step = '0.5';
+    armInput.value = String(Math.round(armTimeoutMs() / 100) / 10);
+    armInput.addEventListener('change', () => {
+      settings.armMs = Math.round(Math.min(8, Math.max(0.8, Number(armInput.value) || 3)) * 1000);
+      armInput.value = String(settings.armMs / 1000);
+      persistSettings();
+    });
+    page.appendChild(
+      sodaliaCard('封面交互', [
+        sodaliaRow('悬停 3D 倾斜', '指针跟随倾斜，preserve-3d + 0.2s 过渡', sodaliaSwitch('tilt')),
+        sodaliaRow('按下回弹', '按下缩小并下沉，底部投影随之缩短', sodaliaSwitch('press')),
+        sodaliaRow('拖拽旋转', '按住封面拖动做 3D 旋转，拖动不会误触进入可视化', sodaliaSwitch('dragRotate')),
+        sodaliaRow('第二击等待（秒）', '首次点击后，在这个时间内再点同一封面才进入可视化', armInput),
+      ]),
+    );
+
+    // 退出与调试
+    page.appendChild(
+      sodaliaCard('退出与调试', [
+        sodaliaRow('右键退出可视化', '在可视化画面里点右键关闭', sodaliaSwitch('rightClickExit')),
+        sodaliaRow('快捷键', '可视化内可用', sodaliaKeys()),
+      ]),
+    );
+
+    // 性能
+    const perfNote = document.createElement('div');
+    perfNote.className = 'sodalia-row-hint';
+    perfNote.textContent =
+      '帧率上限、歌词画质、辉光量化、静态模式等在可视化画面顶栏的「设置」里调整（那是 Folia 自己的设置项）。';
+    page.appendChild(sodaliaCard('性能与画质', [perfNote]));
+
+    // 关于：版本、项目地址、署名与许可
+    const versionRow = document.createElement('div');
+    versionRow.className = 'sodalia-row-hint';
+    versionRow.textContent = `${SODALIA.name} ${SODALIA.version} · ${SODALIA.tagline}`;
+    const repoRow = document.createElement('div');
+    repoRow.className = 'sodalia-row';
+    const repoLabel = document.createElement('span');
+    repoLabel.className = 'sodalia-row-label';
+    repoLabel.textContent = '项目地址';
+    repoRow.append(repoLabel, sodaliaLink(SODALIA.repo, SODALIA.repo));
+
+    const legal = document.createElement('div');
+    legal.className = 'sodalia-legal';
+    legal.append(
+      document.createTextNode('可视化由 '),
+      sodaliaLink(SODALIA.upstream, 'Folia（folia-major，作者 chthollyphile）'),
+      document.createTextNode(' 提供，按 AGPL-3.0 授权使用；SoDalia 是非官方集成，与汽水音乐及 Folia 作者无隶属关系。'),
+      document.createElement('br'),
+      document.createTextNode('SoDalia 自身代码同样以 AGPL-3.0 发布。'),
+    );
+    page.appendChild(sodaliaCard('关于', [versionRow, repoRow, legal]));
+
+    return page;
+  }
+
+  function mountSodaliaSettings() {
+    const nav = document.querySelector('.setting .nav');
+    const menu = document.querySelector('.setting .menu');
+    if (!nav || !menu) return;
+    if (nav.querySelector('.sodalia-nav-item')) return;
+    const navTemplate = nav.querySelector('.nav-item');
+    const menuTemplate = menu.querySelector('.menu-item');
+    if (!navTemplate || !menuTemplate) return;
+
+    const navItem = navTemplate.cloneNode(false);
+    navItem.classList.add('sodalia-nav-item');
+    navItem.textContent = SODALIA.name;
+
+    const menuItem = menuTemplate.cloneNode(false);
+    menuItem.classList.add('sodalia-menu-item');
+    const titleTemplate = menuTemplate.querySelector('.title');
+    const title = titleTemplate ? titleTemplate.cloneNode(false) : document.createElement('span');
+    title.textContent = SODALIA.name;
+    menuItem.appendChild(title);
+    menuItem.appendChild(buildSodaliaPage());
+
+    nav.appendChild(navItem);
+    menu.appendChild(menuItem);
+
+    navItem.addEventListener('click', () => {
+      menuItem.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function startSodaliaSettings() {
+    mountSodaliaSettings();
+    setInterval(mountSodaliaSettings, 800);
+  }
+
+  function boot() {
+    installStyles();
+    // The settings page always mounts: it is also the place where a disabled install is repaired.
+    startSodaliaSettings();
+    if (sodaliaDisabled()) {
+      log('SoDalia is uninstalled: cover effects and the visualizer stay off');
+      return;
+    }
+    overlay = new VisualizerOverlay(transport);
+    hud = new DebugHud();
+    hud.start();
+    sweepCovers();
+    document.addEventListener('pointerover', onPointerOver, true);
+    document.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
+    document.addEventListener('pointerout', onPointerOut, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('dragstart', onDragStart, true);
+    window.addEventListener('pointerup', endPress, true);
+    window.addEventListener('pointercancel', endPress, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('playing', (event) => tapNativeElement(event.target), true);
+    new MutationObserver(() => scheduleSweep()).observe(document.body, { childList: true, subtree: true });
+    // Capture phase: Soda's own key handlers that stopPropagation cannot hide Esc from us.
+    document.addEventListener('keydown', onEscape, true);
+    // F9 toggles the debug HUD (hidden by default). F7/F8 are the visualizer's mode shortcuts;
+    // while the parent page owns the focus they are forwarded into the frame, so the shortcuts
+    // behave the same whichever document received the key.
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'F9') {
+          event.preventDefault();
+          hud.setVisible(!hud.visible);
+          return;
+        }
+        if (event.key === 'F10') {
+          event.preventDefault();
+          if (overlay && overlay.isOpen) overlay.startBenchmark();
+          return;
+        }
+        if ((event.key === 'F7' || event.key === 'F8') && overlay && overlay.isOpen) {
+          event.preventDefault();
+          overlay.post({ type: 'key', key: event.key });
+        }
+      },
+      true,
+    );
+    log('overlay ready (piggyback transport)');
+  }
+
+  window.__sodaFolia = {
+    open: () => overlay && overlay.open(),
+    close: () => overlay && overlay.close(),
+    toggle: () => overlay && overlay.isOpen ? overlay.close() : overlay && overlay.open(),
+    isOpen: () => Boolean(overlay && overlay.isOpen),
+    isArmed: () => Boolean(armedCover),
+    hud: (visible) => hud && hud.setVisible(visible),
+    diag: () => JSON.parse(JSON.stringify(diag)),
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();

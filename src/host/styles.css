@@ -1,0 +1,500 @@
+/*
+ * host/styles.css
+ *
+ * The standalone visualizer page's own chrome: the stage, the back button, the mode picker
+ * and the per-mode settings panel. The visualizer itself is drawn by Folia's components and
+ * brings its own styles.
+ */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.soda-folia-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+}
+
+.soda-folia-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.soda-folia-stage[data-ready='0'] {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.soda-folia-loading {
+  position: absolute;
+  inset: 0;
+  background: #09090b;
+}
+
+/* --- chrome ------------------------------------------------------------------------------- */
+
+.soda-folia-chrome {
+  position: absolute;
+  z-index: 20;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.soda-folia-chrome > * {
+  pointer-events: auto;
+}
+
+.soda-folia-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.soda-folia-back:hover {
+  background: rgba(0, 0, 0, 0.6);
+  transform: translateX(-2px);
+}
+
+.soda-folia-back:active {
+  transform: translateX(0) scale(0.97);
+}
+
+/* --- mode picker -------------------------------------------------------------------------- */
+
+.soda-folia-picker {
+  position: relative;
+}
+
+.soda-folia-picker-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 180ms ease;
+}
+
+.soda-folia-picker-toggle:hover {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.soda-folia-picker-caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid rgba(255, 255, 255, 0.6);
+}
+
+.soda-folia-picker-panel {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  width: 420px;
+  max-height: min(70vh, 620px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(16, 16, 20, 0.86);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  animation: soda-folia-panel-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes soda-folia-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.soda-folia-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.soda-folia-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 68px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.soda-folia-mode:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: rgba(255, 255, 255, 0.95);
+  transform: translateY(-2px);
+}
+
+.soda-folia-mode.is-active {
+  border-color: rgba(247, 201, 24, 0.55);
+  background: rgba(247, 201, 24, 0.14);
+  color: #f7c918;
+}
+
+.soda-folia-mode-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.soda-folia-mode-name {
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* The per-mode tuning entry: a small gear in the corner of every mode cell. */
+.soda-folia-mode {
+  position: relative;
+}
+
+.soda-folia-mode-gear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.soda-folia-mode:hover .soda-folia-mode-gear,
+.soda-folia-mode-gear:focus-visible {
+  opacity: 1;
+}
+
+.soda-folia-mode-gear:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.soda-folia-mode.is-active .soda-folia-mode-gear {
+  color: #f7c918;
+}
+
+/* --- per-mode settings -------------------------------------------------------------------- */
+
+.soda-folia-settings {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.soda-folia-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.soda-folia-settings-head button {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.soda-folia-settings-head button:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.soda-folia-settings-body {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.soda-folia-range {
+  accent-color: #f7c918;
+}
+
+/* --- lyric canvas quality ---------------------------------------------------------------- */
+
+.soda-folia-quality {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.soda-folia-quality-label {
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.soda-folia-quality-options {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.soda-folia-quality-option {
+  min-width: 44px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.soda-folia-quality-option:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.soda-folia-quality-option.is-active {
+  border-color: rgba(247, 201, 24, 0.6);
+  background: rgba(247, 201, 24, 0.16);
+  color: #f7c918;
+}
+
+.soda-folia-quality-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  white-space: nowrap;
+}
+
+/* --- Folia settings pages ------------------------------------------------------------------ */
+
+.soda-folia-settings-entry {
+  position: relative;
+}
+
+.soda-folia-settings-panel {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  width: min(520px, calc(100vw - 48px));
+  max-height: min(76vh, 660px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: rgba(16, 16, 20, 0.9);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+
+.soda-folia-settings-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.soda-folia-settings-tab {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.soda-folia-settings-tab:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.soda-folia-settings-tab.is-active {
+  border-color: rgba(247, 201, 24, 0.55);
+  background: rgba(247, 201, 24, 0.14);
+  color: #f7c918;
+}
+
+.soda-folia-settings-close {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.soda-folia-settings-page {
+  overflow: auto;
+  padding: 4px 14px 16px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.soda-folia-status {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.soda-folia-settings-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.soda-folia-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.soda-folia-setting-row:last-child {
+  border-bottom: none;
+}
+
+.soda-folia-setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.soda-folia-setting-label {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.soda-folia-setting-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.soda-folia-setting-control {
+  flex-shrink: 0;
+}
+
+.soda-folia-chip-row {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.soda-folia-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.soda-folia-switch.is-on {
+  border-color: rgba(247, 201, 24, 0.6);
+  background: rgba(247, 201, 24, 0.28);
+}
+
+.soda-folia-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  transition: transform 160ms ease;
+}
+
+.soda-folia-switch.is-on .soda-folia-switch-knob {
+  transform: translateX(18px);
+  background: #f7c918;
+}

@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>汽水音乐 · 音乐可视化</title>
+    <!--
+      React-independent error panel. It must stay BEFORE the module script: Vite injects the built
+      module script and every <link> right before the closing head tag, so this inline script runs first.
+      NEVER write that closing tag literally inside this comment: Vite's injectToHead (vite/dist/node,
+      headInjectRE = /([ \t]*)<\/head>/i with String.replace) rewrites the FIRST match in the whole
+      file, comment included. With the literal in this comment the built module script tag and all
+      <link> tags were injected inside the comment, so the page never executed the entry module.
+      It never throws, never touches #root, and only creates its panel (a sibling of <body>) once
+      there is something to show. host/bootGuard.ts is the same guard for the case where this inline
+      script is blocked; both share window.__sodaFoliaBoot and window.__sodaFoliaErrors.
+    -->
+    <script data-soda-folia-boot>
+      (function () {
+        'use strict';
+        var MAX_ITEMS = 6;
+        var STARTUP_TIMEOUT_MS = 8000;
+        var PRE_STYLE = 'margin:8px 0 0;padding:10px 12px;background:#f3f3f3;border:1px solid #ccc;font-family:inherit;font-size:18px;line-height:1.6;white-space:pre-wrap;word-break:break-all;';
+        var PANEL_STYLE = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;box-sizing:border-box;overflow:auto;padding:24px 28px 48px 552px;background:#ffffff;color:#000000;font-family:Consolas,"Courier New","Microsoft YaHei",monospace;font-size:18px;line-height:1.7;white-space:normal;word-break:break-all;pointer-events:auto;text-align:left;';
+        try {
+          var w = window;
+          if (w.__sodaFoliaBoot && typeof w.__sodaFoliaBoot.report === 'function') return;
+          if (!Array.isArray(w.__sodaFoliaErrors)) w.__sodaFoliaErrors = [];
+          var errors = w.__sodaFoliaErrors;
+          var panel = null;
+          var panelHead = null;
+          var panelBody = null;
+          var installedAt = new Date();
+
+          function clip(text, max) {
+            var s = String(text == null ? '' : text);
+            return s.length > max ? s.slice(0, max) + ' …(已截断)' : s;
+          }
+          function toText(value) {
+            try {
+              if (value === undefined) return 'undefined';
+              if (value === null) return 'null';
+              if (value instanceof Error) return value.stack || value.name + ': ' + value.message;
+              if (typeof value === 'object') {
+                var name = value.name ? String(value.name) + ': ' : '';
+                var message = value.message !== undefined ? String(value.message) : JSON.stringify(value);
+                return name + message + (typeof value.stack === 'string' ? '\n' + value.stack : '');
+              }
+              return String(value);
+            } catch (e) {
+              return '[无法序列化的错误对象]';
+            }
+          }
+          function firstLines(text, count) {
+            var lines = String(text == null ? '' : text).split(/\r?\n/);
+            var out = lines.slice(0, count);
+            if (lines.length > count) out.push('… (共 ' + lines.length + ' 行，只显示前 ' + count + ' 行)');
+            return out.join('\n');
+          }
+          // The first `count` stack frames. V8 repeats the message as line 1 of `stack`; that line is dropped.
+          function stackDetail(error, count) {
+            try {
+              if (!error || typeof error.stack !== 'string' || !error.stack) return '';
+              var lines = error.stack.split(/\r?\n/);
+              if (lines.length > 1 && typeof error.message === 'string' && error.message && lines[0].indexOf(error.message) !== -1) {
+                lines.shift();
+              }
+              return firstLines(lines.join('\n'), count);
+            } catch (e) {
+              return '';
+            }
+          }
+          // file:line:column of an error: Firefox's fileName, else the browser's source, else the first stack frame.
+          function errorLocation(error, source, lineno, colno) {
+            try {
+              if (error && typeof error.fileName === 'string' && error.fileName) {
+                return error.fileName + ':' + (Number(error.lineNumber) || 0) + ':' + (Number(error.columnNumber) || 0);
+              }
+              if (source) return source + ':' + (lineno || 0) + ':' + (colno || 0);
+              var stack = error && typeof error.stack === 'string' ? error.stack : '';
+              var match = stack.match(/at\s+.*?([^\s()]+:\d+:\d+)\)?\s*$/m);
+              return match ? match[1] : '(没有位置信息)';
+            } catch (e) {
+              return '(没有位置信息)';
+            }
+          }
+          function el(tag, cssText, text) {
+            var node = document.createElement(tag);
+            if (cssText) node.style.cssText = cssText;
+            if (text !== undefined && text !== null) node.textContent = text;
+            return node;
+          }
+          function rootInfo() {
+            var root = document.querySelector('#root');
+            if (!root) return { children: -1, ready: false };
+            return {
+              children: root.childElementCount,
+              ready: !!(root.querySelector('.soda-folia-stage') || root.querySelector('.soda-folia-loading')),
+            };
+          }
+          function readyValue() {
+            try {
+              var value = document.documentElement.dataset.sodaFoliaReady;
+              return value === undefined ? '(未设置)' : value;
+            } catch (e) {
+              return '(读取失败)';
+            }
+          }
+          // Lists the module script tags Vite injected into this page. If there are none, the build
+          // output has no entry script at all (or it was injected into an HTML comment).
+          function moduleScriptSummary() {
+            try {
+              var scripts = document.querySelectorAll('script[type="module"]');
+              var styles = document.querySelectorAll('link[rel="stylesheet"]');
+              var parts = [];
+              if (!scripts.length) parts.push('0 个（构建产物里没有模块脚本标签，或被注入到了注释里）');
+              for (var i = 0; i < scripts.length; i++) {
+                parts.push((i + 1) + '. ' + (scripts[i].src || '(内联)') + ' crossorigin=' + (scripts[i].crossOrigin || '(无)'));
+              }
+              parts.push('样式表 link ' + styles.length + ' 个');
+              return parts.join(' | ');
+            } catch (e) {
+              return '(读取失败)';
+            }
+          }
+          function statusLines() {
+            var info = rootInfo();
+            var api = w.__sodaFoliaBoot;
+            return [
+              'sodaFoliaReady: ' + readyValue(),
+              '入口模块（main.tsx）: ' + (api && api.module ? '已开始执行' : '未执行'),
+              '#root 子元素数: ' + (info.children < 0 ? '(页面里没有 #root)' : info.children) + '；.soda-folia-stage / .soda-folia-loading: ' + (info.ready ? '已出现' : '都没有'),
+              '错误捕获器: ' + (api && api.inline ? 'index.html 内联脚本' : '入口模块 bootGuard.ts') + '，安装于 ' + installedAt.toLocaleTimeString(),
+              '页面: ' + w.location.href,
+              '模块脚本标签: ' + moduleScriptSummary(),
+              'UA: ' + navigator.userAgent,
+            ];
+          }
+          function renderItem(entry, index) {
+            var wrap = el('div', 'margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid #999;');
+            wrap.appendChild(el('div', 'font-weight:700;color:#b00020;font-size:19px;', '[' + entry.kind + '] 第 ' + index + ' 条 · ' + entry.time));
+            if (entry.title) wrap.appendChild(el('div', 'font-weight:700;font-size:19px;', entry.title));
+            wrap.appendChild(el('div', '', entry.message ? clip(entry.message, 2000) : '(没有 message)'));
+            if (entry.where) wrap.appendChild(el('div', 'color:#333;', '位置: ' + entry.where));
+            if (entry.detail) wrap.appendChild(el('pre', PRE_STYLE, entry.detail));
+            return wrap;
+          }
+          function ensurePanel() {
+            if (panel && !panel.isConnected) panel = null;
+            if (panel) return;
+            panel = el('div', PANEL_STYLE);
+            panel.id = 'soda-folia-error-panel';
+            panel.setAttribute('data-soda-folia-panel', '1');
+            panelHead = el('div', '');
+            panelBody = el('div', '');
+            panel.appendChild(panelHead);
+            panel.appendChild(panelBody);
+            try {
+              document.documentElement.appendChild(panel);
+            } catch (e) {
+              try {
+                (document.body || document.documentElement).appendChild(panel);
+              } catch (e2) {
+                /* nothing more we can do */
+              }
+            }
+          }
+          function render() {
+            ensurePanel();
+            panelHead.textContent = '';
+            // The parent overlay's exit button sits over the top-right corner; keep the title clear of it.
+            panelHead.appendChild(el('div', 'font-weight:700;font-size:20px;margin:0 0 10px;padding-right:200px;', '汽水音乐 · FOLIA 可视化宿主页 · 错误面板'));
+            panelHead.appendChild(el('div', '', '已记录 ' + errors.length + ' 条，面板显示最近 ' + Math.min(MAX_ITEMS, errors.length) + ' 条。按 Esc 可退出可视化。'));
+            panelHead.appendChild(el('div', 'height:1px;background:#000;margin:12px 0 16px;'));
+            // Errors first (same order as host/bootGuard.ts): the status lines used to push every error
+            // below the bottom edge of a 720px-high capture. The status lines follow; the panel scrolls.
+            panelBody.textContent = '';
+            var shown = errors.slice(-MAX_ITEMS);
+            if (!shown.length) panelBody.appendChild(el('div', '', '（暂无错误记录）'));
+            var first = errors.length - shown.length;
+            for (var j = 0; j < shown.length; j++) panelBody.appendChild(renderItem(shown[j], first + j + 1));
+            panelBody.appendChild(el('div', 'height:1px;background:#000;margin:20px 0 12px;'));
+            var lines = statusLines();
+            for (var i = 0; i < lines.length; i++) panelBody.appendChild(el('div', 'color:#333;font-size:16px;', lines[i]));
+          }
+          function report(entry) {
+            try {
+              entry.time = new Date().toLocaleTimeString();
+              entry.kind = entry.kind || '错误';
+              if (entry.replace) {
+                for (var i = errors.length - 1; i >= 0; i--) {
+                  if (errors[i].replace === entry.replace) errors.splice(i, 1);
+                }
+              }
+              errors.push(entry);
+              render();
+            } catch (e) {
+              /* the panel must never throw */
+            }
+          }
+          function settle() {
+            try {
+              var onlyTimeout = errors.length > 0;
+              for (var i = 0; i < errors.length; i++) {
+                if (errors[i].replace !== 'startup-timeout') onlyTimeout = false;
+              }
+              if (onlyTimeout && rootInfo().ready) {
+                errors.length = 0;
+                if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
+                panel = null;
+              }
+            } catch (e) {
+              /* ignore */
+            }
+          }
+          function onWindowError(message, source, lineno, colno, error) {
+            try {
+              var messageText = typeof message === 'string' ? message : (message && message.message) || '';
+              var own = error && typeof error.message === 'string' ? error.name + ': ' + error.message : String(messageText);
+              var where =
+                source || (error && typeof error.stack === 'string' && error.stack)
+                  ? errorLocation(error, source || '', lineno || 0, colno || 0)
+                  : '(未知文件，可能是跨源脚本)';
+              report({ kind: '脚本错误', message: own, where: where, detail: stackDetail(error, 4) });
+            } catch (e) {
+              /* ignore */
+            }
+            return false;
+          }
+          function onRejection(event) {
+            try {
+              var reason = event && 'reason' in event ? event.reason : event;
+              var isError = reason instanceof Error;
+              report({
+                kind: '未处理的 Promise 拒绝',
+                message: isError ? reason.name + ': ' + reason.message : clip(toText(reason), 2000),
+                where: isError ? errorLocation(reason, '', 0, 0) : '',
+                detail: isError ? stackDetail(reason, 4) : '',
+              });
+            } catch (e) {
+              /* ignore */
+            }
+          }
+          function onResourceError(event) {
+            try {
+              var target = event && event.target;
+              if (!target || typeof target !== 'object' || target === w || target === document || !target.tagName) return;
+              var tag = String(target.tagName).toUpperCase();
+              var url = '';
+              if (tag === 'SCRIPT') url = target.src || target.getAttribute('src') || '';
+              else if (tag === 'LINK') url = target.href || target.getAttribute('href') || '';
+              else if (tag === 'IMG') url = target.src || '';
+              else return;
+              var titles = { SCRIPT: '<script> 加载失败（模块脚本不会执行）', LINK: '<link> 加载失败（样式或 modulepreload）', IMG: '<img> 加载失败' };
+              report({
+                kind: '资源加载失败',
+                title: titles[tag],
+                message: '<' + tag.toLowerCase() + '> ' + (url || '(没有 src/href)'),
+                where: 'type=' + (target.type || '(无)') + ' crossorigin=' + (target.crossOrigin || '(无)'),
+              });
+            } catch (e) {
+              /* ignore */
+            }
+          }
+          function startupCheck() {
+            try {
+              var info = rootInfo();
+              if (info.ready) return;
+              var api = w.__sodaFoliaBoot;
+              report({
+                kind: '启动超时',
+                replace: 'startup-timeout',
+                title: '启动超时：根节点为空 / 模块脚本可能未执行',
+                message:
+                  '8 秒后 #root 里既没有 .soda-folia-stage 也没有 .soda-folia-loading。sodaFoliaReady = ' + readyValue() +
+                  '；入口模块（main.tsx）' + (api && api.module ? '已开始执行' : '未执行') +
+                  '；#root 子元素数 = ' + (info.children < 0 ? '(页面里没有 #root)' : info.children) +
+                  '。若没有任何「脚本错误」条目，说明模块脚本本身没有跑起来（看上面有没有「资源加载失败」）。',
+              });
+            } catch (e) {
+              /* ignore */
+            }
+          }
+
+          var api = {
+            inline: true,
+            module: false,
+            errors: errors,
+            report: report,
+            markModule: function () {
+              try {
+                api.module = true;
+                if (panel) render();
+              } catch (e) {
+                /* ignore */
+              }
+            },
+            settle: settle,
+          };
+          w.__sodaFoliaBoot = api;
+          w.onerror = onWindowError;
+          w.addEventListener('error', onResourceError, true);
+          w.addEventListener('unhandledrejection', onRejection);
+          w.setTimeout(startupCheck, STARTUP_TIMEOUT_MS);
+        } catch (e) {
+          /* never throw from the boot guard */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/host/main.tsx"></script>
+  </body>
+</html>
