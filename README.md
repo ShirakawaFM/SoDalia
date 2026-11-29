@@ -290,6 +290,26 @@ Folia 有一个开关 `glowBlurQuantize`（辉光改 `drop-shadow()` 滤镜、�
 
 ## 🚀 安装
 
+### 一键安装（不想碰 Node / Python 就选这个）
+
+<div align="center">
+
+[![Download](https://img.shields.io/badge/download-SoDalia--1.0.0--oneclick.zip-8A2BE2?style=for-the-badge&logo=github)](https://github.com/ShirakawaFM/SoDalia/releases/latest)
+
+</div>
+
+1. 从 [Releases](https://github.com/ShirakawaFM/SoDalia/releases/latest) 下载 `SoDalia-1.0.0-oneclick.zip`；
+2. **解压到任意目录**（别只把 `.cmd` 拖出来，`lib/` 与 `payload/` 要跟着）；
+3. 完全退出汽水（托盘图标右键 → 退出）；
+4. 双击 **`Install-SoDalia.cmd`**，看到「安装完成」即结束，安装器会自动拉起汽水；
+5. 卸载：双击 `Uninstall-SoDalia.cmd`（恢复官方原版 `main.asar`）。
+
+> 安装器是**纯 PowerShell**（Windows 自带），会自己找汽水目录、备份 `main.asar`、写入并校验；
+> 改动只有 `assets/soda-overlay.js`、`soda-folia-visualizer/**`、`main.html` 里的一行 `<script>`。
+> 安装在 `C:\Program Files` 下时需要**右键 → 以管理员身份运行**。
+
+### 从源码构建（想改东西 / 换 Folia 版本）
+
 > 详细步骤、目录结构、以及每个坑的前因后果：[docs/INSTALL.md](docs/INSTALL.md)
 
 ```powershell

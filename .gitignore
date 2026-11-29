@@ -10,3 +10,4 @@ _wf/
 *.log
 .DS_Store
 Thumbs.db
+release/payload/
