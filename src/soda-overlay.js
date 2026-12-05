@@ -1171,6 +1171,32 @@
   transition: opacity 200ms ease;
 }
 
+.soda-folia-immersive {
+  position: absolute;
+  top: 12px;
+  right: 196px;
+  z-index: 3;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.78);
+  color: rgba(255, 255, 255, 0.86);
+  font: 500 12px/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+
+.soda-folia-immersive:hover {
+  background: rgba(32, 32, 38, 0.92);
+  color: #fff;
+}
+
+.soda-folia-immersive:focus-visible {
+  outline: 2px solid #23d18b;
+  outline-offset: 2px;
+}
+
 .soda-folia-engine:hover,
 .soda-folia-close:hover {
   border-color: rgba(247, 201, 24, 0.55);
@@ -1579,6 +1605,32 @@
   transition: opacity 200ms ease;
 }
 
+.soda-folia-immersive {
+  position: absolute;
+  top: 12px;
+  right: 196px;
+  z-index: 3;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.78);
+  color: rgba(255, 255, 255, 0.86);
+  font: 500 12px/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+
+.soda-folia-immersive:hover {
+  background: rgba(32, 32, 38, 0.92);
+  color: #fff;
+}
+
+.soda-folia-immersive:focus-visible {
+  outline: 2px solid #23d18b;
+  outline-offset: 2px;
+}
+
 .soda-folia-engine:hover,
 .soda-folia-close:hover {
   background: rgba(32, 32, 38, 0.92);
@@ -1966,6 +2018,32 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
+}
+
+.soda-folia-immersive {
+  position: absolute;
+  top: 12px;
+  right: 196px;
+  z-index: 3;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.78);
+  color: rgba(255, 255, 255, 0.86);
+  font: 500 12px/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+
+.soda-folia-immersive:hover {
+  background: rgba(32, 32, 38, 0.92);
+  color: #fff;
+}
+
+.soda-folia-immersive:focus-visible {
+  outline: 2px solid #23d18b;
+  outline-offset: 2px;
 }
 
 .soda-folia-engine:hover,
@@ -2877,6 +2955,20 @@
       });
       element.appendChild(engineButton);
       this.engineButton = engineButton;
+
+      // 沉浸态按钮：和「引擎」同一条视觉语言，放在右上角退出键左侧。
+      const immersiveButton = document.createElement('button');
+      immersiveButton.type = 'button';
+      immersiveButton.className = 'soda-folia-immersive';
+      immersiveButton.textContent = '沉浸模式';
+      immersiveButton.title = '进入沉浸式可视化（F11）';
+      immersiveButton.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleImmersive();
+      });
+      element.appendChild(immersiveButton);
+      this.immersiveButton = immersiveButton;
       element.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -2951,6 +3043,10 @@
       this.immersive = next;
       this.ensureElement();
       this.element.classList.toggle('is-immersive', next);
+      if (this.immersiveButton) {
+        this.immersiveButton.textContent = next ? '退出沉浸' : '沉浸模式';
+        this.immersiveButton.title = next ? '退出沉浸式（F11）' : '进入沉浸式可视化（F11）';
+      }
       this.post({ type: 'immersive', on: next });
       try {
         if (next && this.element.requestFullscreen) this.element.requestFullscreen().catch(() => {});
