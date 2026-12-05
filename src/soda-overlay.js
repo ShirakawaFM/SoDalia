@@ -1164,6 +1164,13 @@
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
 }
 
+.soda-folia-overlay.is-immersive .soda-folia-close,
+.soda-folia-overlay.is-immersive .soda-folia-engine {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
 .soda-folia-engine:hover,
 .soda-folia-close:hover {
   border-color: rgba(247, 201, 24, 0.55);
@@ -1565,6 +1572,13 @@
   transition: background 160ms ease, color 160ms ease;
 }
 
+.soda-folia-overlay.is-immersive .soda-folia-close,
+.soda-folia-overlay.is-immersive .soda-folia-engine {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
 .soda-folia-engine:hover,
 .soda-folia-close:hover {
   background: rgba(32, 32, 38, 0.92);
@@ -1945,6 +1959,13 @@
   font: 500 13px/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
+}
+
+.soda-folia-overlay.is-immersive .soda-folia-close,
+.soda-folia-overlay.is-immersive .soda-folia-engine {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
 }
 
 .soda-folia-engine:hover,
@@ -2907,6 +2928,12 @@
           log('visualizer ready', `${diag.readyMs}ms`);
         } else if (message.type === 'seek') {
           this.transport.invoke('player', 'seekSeconds', [message.time]).catch(() => {});
+        } else if (message.type === 'toggle') {
+          // 沉浸态播放条的播放/暂停：汽水用 resume / suspend（见 services/player/mediaSession.ts）
+          const playingNow = Boolean(this.lastState && this.lastState.isPlaying);
+          const action = playingNow ? 'suspend' : 'resume';
+          const args = playingNow ? [] : [{ audio_over_status: 'sodalia_immersive' }];
+          this.transport.invoke('player', action, args).catch(() => {});
         } else if (message.type === 'hud') {
           // F9 pressed while the iframe had the focus: the parent's own F9 listener never fires.
           if (hud) hud.setVisible(!hud.visible);
@@ -2917,6 +2944,22 @@
         }
       });
       return element;
+    }
+
+    toggleImmersive(force) {
+      const next = typeof force === 'boolean' ? force : !this.immersive;
+      this.immersive = next;
+      this.ensureElement();
+      this.element.classList.toggle('is-immersive', next);
+      this.post({ type: 'immersive', on: next });
+      try {
+        if (next && this.element.requestFullscreen) this.element.requestFullscreen().catch(() => {});
+        else if (!next && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      } catch (error) {
+        /* 全屏被拒也不影响沉浸态本身 */
+      }
+      log('immersive', next ? 'on' : 'off');
+      return next;
     }
 
     switchEngine(next, button) {
@@ -2974,6 +3017,7 @@
         diag.closeStack = [];
       }
       this.element.classList.remove('is-open');
+      if (this.immersive) this.toggleImmersive(false);
       emitPlugin('close', { reason: reason });
       // Hand the window's drag strip back to Soda: with the inline no-drag gone, its own topbar
       // (-webkit-app-region: drag) works again and the window can be moved.
@@ -3228,6 +3272,8 @@
     }
 
     post(message) {
+      // 记下最近的播放状态：沉浸态播放条上的"播放/暂停"要按它决定 resume 还是 suspend。
+      if (message && message.type === 'state') this.lastState = message.state;
       try {
         this.iframe.contentWindow.postMessage(message, '*');
       } catch (error) {
@@ -4841,6 +4887,11 @@
         if (event.key === 'F10') {
           event.preventDefault();
           if (overlay && overlay.isOpen) overlay.startBenchmark();
+          return;
+        }
+        if (event.key === 'F11' && overlay && overlay.isOpen) {
+          event.preventDefault();
+          overlay.toggleImmersive();
           return;
         }
         if ((event.key === 'F7' || event.key === 'F8') && overlay && overlay.isOpen) {

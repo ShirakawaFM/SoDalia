@@ -119,8 +119,84 @@
     'body > .sodalia-mr-settings { visibility: visible !important; }',
     '#canvas-container { visibility: visible !important; position: fixed !important; inset: 0 !important; }',
     '#canvas-container canvas { visibility: visible !important; }',
+    // 歌词舞台是一个空的定位容器（歌词画在 WebGL 里），它的尺寸被用来算歌词的缩放与相机基准。
+    // 之前它跟外壳一起被藏了，全屏时量到 0×0，歌词就"消失"了。
+    '#stage-lyrics { visibility: visible !important; position: fixed !important; inset: 0 !important; pointer-events: none !important; }',
   ].join('\n');
   (document.head || document.documentElement).appendChild(style);
+
+  // ------------------------------------------------------------------------------------
+  // 尺寸对账：全屏 / 改窗口后，让 WebGL 画布、相机与歌词舞台重新对齐
+  // ------------------------------------------------------------------------------------
+  // Mineradio 自己的 resize 处理在切全屏这一瞬间可能先于布局完成触发，画布缓冲还停在旧尺寸，
+  // 于是歌词被画到视口外——用户看到的就是"全屏后歌词没了"。这里在 resize / fullscreenchange
+  // 之后补一次对账（延迟到下一帧再量，并再补一次 240ms 后的），幂等，只修不一致的情况。
+  var lastViewport = { w: 0, h: 0 };
+
+  function reconcileViewport(why) {
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    if (!w || !h) return;
+
+    var canvas = document.querySelector('#canvas-container canvas');
+    if (canvas) {
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      var wantW = Math.round(w * dpr);
+      var wantH = Math.round(h * dpr);
+      // 只在明显不一致时改，避免和它自己的 setSize 打架
+      if (canvas.width !== wantW || canvas.height !== wantH) {
+        canvas.width = wantW;
+        canvas.height = wantH;
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+      }
+    }
+
+    // 相机纵横比 + 歌词舞台基准（用它自己的函数，拿不到就跳过）
+    try {
+      if (window.camera && typeof window.camera.updateProjectionMatrix === 'function') {
+        window.camera.aspect = w / h;
+        window.camera.updateProjectionMatrix();
+      }
+      if (window.renderer && typeof window.renderer.setSize === 'function') {
+        window.renderer.setSize(w, h, false);
+      }
+    } catch (error) {
+      /* 它的构造函数签名可能不同，忽略 */
+    }
+
+    try {
+      if (typeof window.requestStageLyricCameraSnap === 'function') window.requestStageLyricCameraSnap(0);
+      if (typeof window.refreshStageLyricLayout === 'function') window.refreshStageLyricLayout();
+      if (typeof window.setStageLyricViewBasisFromCameraOrQuaternion === 'function') {
+        window.setStageLyricViewBasisFromCameraOrQuaternion(window.camera && window.camera.quaternion);
+      }
+    } catch (error) {
+      /* 歌词模块还没加载完 */
+    }
+
+    if (lastViewport.w !== w || lastViewport.h !== h) {
+      lastViewport.w = w;
+      lastViewport.h = h;
+      diag('viewport ' + w + 'x' + h + ' (' + why + ')');
+    }
+  }
+
+  function scheduleReconcile(why) {
+    requestAnimationFrame(function () {
+      reconcileViewport(why);
+      setTimeout(function () { reconcileViewport(why + '+240ms'); }, 240);
+    });
+  }
+
+  window.addEventListener('resize', function () { scheduleReconcile('resize'); });
+  document.addEventListener('fullscreenchange', function () { scheduleReconcile('fullscreenchange'); });
+  document.addEventListener('webkitfullscreenchange', function () { scheduleReconcile('webkitfullscreen'); });
+  // 进入沉浸态 / 关掉可视化时也补一次
+  window.addEventListener('message', function (event) {
+    var message = event.data;
+    if (message && (message.type === 'state' || message.type === 'key')) scheduleReconcile('message');
+  });
 
   // ------------------------------------------------------------------------------------
   // 3. 歌词：交给它自己的解析器

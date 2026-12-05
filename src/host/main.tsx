@@ -33,6 +33,7 @@ if (i18n.resolvedLanguage !== 'zh-CN') {
 }
 
 import VisualizerHost from './VisualizerHost';
+import { useImmersive } from './immersiveStore';
 import ModePicker from './ModePicker';
 import SettingsPanel from './SettingsPanel';
 import { useVisualizerSettingsStore } from '../folia/src/stores/useVisualizerSettingsStore';
@@ -84,8 +85,10 @@ const App: React.FC = () => {
     };
   }, []);
 
+  const immersive = useImmersive();
+
   return (
-    <div className="soda-folia-root">
+    <div className={`soda-folia-root${immersive ? ' is-immersive' : ''}`}>
       <SodaFoliaErrorBoundary>
         <VisualizerHost />
       </SodaFoliaErrorBoundary>

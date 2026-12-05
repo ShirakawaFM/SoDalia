@@ -32,6 +32,8 @@ import { isGlowBlurQuantized } from '../folia/src/utils/glowBlurQuantize';
 import type { BridgeState, ParentToIframe } from './bridge/protocol';
 import { themeFromCover } from './bridge/theme';
 import { publishTheme } from './sharedTheme';
+import { setImmersive, useImmersive } from './immersiveStore';
+import PlayerBar from './PlayerBar';
 
 const postToParent = (message: unknown) => {
   try {
@@ -72,6 +74,7 @@ export const VisualizerHost: React.FC = () => {
   const [lines, setLines] = useState<Line[]>(NO_LYRIC_LINES);
   const [currentLineIndex, setCurrentLineIndex] = useState(-1);
   const [theme, setTheme] = useState<Theme | null>(null);
+  const immersive = useImmersive();
 
   // Folia's per-frame signals. These must be MotionValues, never React state.
   const currentTime = useMotionValue(0);
@@ -82,6 +85,8 @@ export const VisualizerHost: React.FC = () => {
   const vocal = useMotionValue(0);
   const treble = useMotionValue(0);
   const spectrum = useMotionValue(new Uint8Array(0));
+  // 自适应峰值的记忆（归一化用），不参与渲染，所以放 ref。
+  const peaks = useRef({ power: 0, bass: 0, lowMid: 0, mid: 0, vocal: 0, treble: 0 });
 
   const audioBands = useMemo(
     () => ({ bass, lowMid, mid, vocal, treble, spectrum }),
@@ -150,7 +155,11 @@ export const VisualizerHost: React.FC = () => {
         return;
       }
 
-      if (message.type === 'frame') {
+      if (message.type === 'immersive') {
+          setImmersive(Boolean(message.on));
+          return;
+        }
+        if (message.type === 'frame') {
         const j = jitter.current;
         if (j.last !== null) {
           const deltaMs = (message.time - j.last) * 1000;
@@ -167,12 +176,23 @@ export const VisualizerHost: React.FC = () => {
         // Store the anchor; the display-rate loop in the probe effect advances it every frame.
         clockRef.current.time = message.time;
         clockRef.current.at = performance.now();
-        audioPower.set(message.power);
-        bass.set(message.bass);
-        lowMid.set(message.lowMid);
-        mid.set(message.mid);
-        vocal.set(message.vocal);
-        treble.set(message.treble);
+        // 频段归一化：父页给的是「采样值」（RMS 与 0..255 的平均），量级很小，
+        // Folia 的样式直接拿去驱动动画几乎看不出起伏。这里做自适应峰值 + 软膝，
+        // 把信号拉成 0..1 的有用动态范围（峰值慢衰减，安静段落也会自己降下来）。
+        const norm = (value: number | undefined, key: 'power' | 'bass' | 'lowMid' | 'mid' | 'vocal' | 'treble'): number => {
+          const raw = Number.isFinite(value) ? Math.max(0, value as number) : 0;
+          const peakRef = peaks.current;
+          const peak = Math.max(raw, peakRef[key] * 0.995, 0.02);
+          peakRef[key] = peak;
+          const scaled = Math.min(1, raw / peak);
+          return Math.pow(scaled, 0.7);
+        };
+        audioPower.set(norm(message.power, 'power'));
+        bass.set(norm(message.bass, 'bass'));
+        lowMid.set(norm(message.lowMid, 'lowMid'));
+        mid.set(norm(message.mid, 'mid'));
+        vocal.set(norm(message.vocal, 'vocal'));
+        treble.set(norm(message.treble, 'treble'));
         if (message.spectrum) spectrum.set(message.spectrum);
 
         const nextIndex = findActiveLineIndex(linesRef.current, message.time);
@@ -460,6 +480,14 @@ export const VisualizerHost: React.FC = () => {
         onLyricLineSeek={entry.seeksOnLineClick ? onLyricLineSeek : undefined}
         {...assets}
       />
+      {immersive && (
+        <PlayerBar
+          currentTime={currentTime}
+          duration={state?.durationSeconds ?? song?.durationSeconds ?? 0}
+          playing={Boolean(state?.isPlaying)}
+          theme={theme ?? FALLBACK_THEME}
+        />
+      )}
     </div>
   );
 };
