@@ -6,6 +6,8 @@
 
 <sub>Soda Music × Folia · 18 种歌词样式 · 3D 封面交互 · 10ms 级歌词对齐</sub>
 
+[English](README.en.md) · 简体中文
+
 **v1.5 · 双月同辉**
 
 <br/>

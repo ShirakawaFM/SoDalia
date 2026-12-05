@@ -1,0 +1,34 @@
+name: plugins
+
+on:
+  pull_request:
+    paths:
+      - 'plugins/**'
+      - 'tools/validate-plugins.py'
+      - '.github/workflows/plugins.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/**'
+      - 'tools/validate-plugins.py'
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate plugins/index.json and every .SODAadd
+        run: python tools/validate-plugins.py
+
+      - name: Re-check that the index is valid JSON with the expected shape
+        shell: pwsh
+        run: |
+          $index = Get-Content plugins/index.json -Raw | ConvertFrom-Json
+          if ($index.version -ne 1) { throw "index.json version must be 1" }
+          if (-not $index.plugins) { throw "index.json has no plugins array" }
+          Write-Host "index.json OK: $($index.plugins.Count) entries"
