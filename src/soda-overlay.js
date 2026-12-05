@@ -1958,6 +1958,117 @@
   outline-offset: 2px;
 }
 
+
+/* 空态：独立一行，和下面的按钮行分开 */
+.sodalia-plugin-empty {
+  padding: 0 16px 12px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sodalia-plugin-list .sodalia-row + .sodalia-row {
+  border-top: 0;
+}
+
+/* 添加插件：居中弹窗 + 进出动效 */
+.sodalia-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483002;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0);
+  transition: background 180ms ease;
+}
+
+.sodalia-modal.is-open {
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.sodalia-modal-card {
+  width: min(560px, calc(100vw - 48px));
+  max-height: 78vh;
+  overflow: auto;
+  padding: 18px 22px 20px;
+  border-radius: 12px;
+  background: rgba(28, 28, 32, 0.98);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  transform: translateY(10px) scale(0.97);
+  opacity: 0;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease;
+}
+
+.sodalia-modal.is-open .sodalia-modal-card {
+  transform: none;
+  opacity: 1;
+}
+
+.sodalia-modal.is-closing .sodalia-modal-card {
+  transform: translateY(6px) scale(0.985);
+  opacity: 0;
+}
+
+.sodalia-modal-card:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+.sodalia-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.sodalia-modal-title {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sodalia-modal-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.sodalia-modal-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.sodalia-modal-step {
+  margin: 12px 0 6px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sodalia-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.sodalia-modal-status {
+  min-height: 18px;
+  margin-top: 6px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sodalia-page *,
   .soda-folia-engine,
@@ -3442,6 +3553,126 @@
     '请直接输出 JSON，不要解释。',
   ].join('\n');
 
+  let pluginListRefresh = function () {};
+  function refreshPluginList() {
+    try { pluginListRefresh(); } catch (error) { /* 列表还没建好 */ }
+  }
+
+  /** 添加插件：居中弹窗 + 进出动效（Esc / 点遮罩关闭）。 */
+  function openPluginDialog() {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'sodalia-modal';
+
+    const card = document.createElement('div');
+    card.className = 'sodalia-modal-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', '添加插件');
+    card.tabIndex = -1;
+
+    const head = document.createElement('div');
+    head.className = 'sodalia-modal-head';
+    const title = document.createElement('div');
+    title.className = 'sodalia-modal-title';
+    title.textContent = '添加插件';
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'sodalia-modal-close';
+    closeButton.setAttribute('aria-label', '关闭');
+    closeButton.textContent = '\u00d7';
+    head.append(title, closeButton);
+
+    const step1 = document.createElement('div');
+    step1.className = 'sodalia-modal-step';
+    step1.textContent = '把这段提示词发给 AI Agent';
+    const promptBox = document.createElement('textarea');
+    promptBox.className = 'sodalia-prompt';
+    promptBox.readOnly = true;
+    promptBox.value = PLUGIN_PROMPT;
+    const copyRow = document.createElement('div');
+    copyRow.className = 'sodalia-modal-actions';
+    const copyButton = sodaliaButton('复制提示词', '', () => {
+      promptBox.select();
+      try {
+        document.execCommand('copy');
+        copyButton.textContent = '已复制';
+        setTimeout(() => { copyButton.textContent = '复制提示词'; }, 1600);
+      } catch (error) {
+        /* 忽略 */
+      }
+    });
+    copyRow.appendChild(copyButton);
+
+    const step2 = document.createElement('div');
+    step2.className = 'sodalia-modal-step';
+    step2.textContent = '把生成的 .SODAadd 装进来';
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.SODAadd,.json,application/json';
+    fileInput.className = 'sodalia-file';
+    const status = document.createElement('div');
+    status.className = 'sodalia-modal-status';
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || typeof parsed.code !== 'string' || !parsed.id) throw new Error('缺少 id 或 code');
+          const plugin = {
+            id: String(parsed.id),
+            name: String(parsed.name || parsed.id),
+            version: String(parsed.version || '1.0.0'),
+            author: String(parsed.author || ''),
+            description: String(parsed.description || ''),
+            code: String(parsed.code),
+          };
+          plugins = plugins.filter((entry) => entry.id !== plugin.id).concat(plugin);
+          savePlugins(plugins);
+          runPlugin(plugin);
+          status.textContent = '已安装：' + plugin.name;
+          refreshPluginList();
+        } catch (error) {
+          status.textContent = '安装失败：' + (error && error.message);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    card.append(head, step1, promptBox, copyRow, step2, fileInput, status);
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+
+    let closed = false;
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      backdrop.classList.add('is-closing');
+      document.removeEventListener('keydown', onKey, true);
+      setTimeout(() => backdrop.remove(), 180);
+    };
+
+    closeButton.addEventListener('click', close);
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) close();
+    });
+    document.addEventListener('keydown', onKey, true);
+
+    requestAnimationFrame(() => {
+      backdrop.classList.add('is-open');
+      card.focus();
+    });
+  }
+
   function buildPluginSection() {
     const group = document.createElement('div');
     group.className = 'sodalia-group';
@@ -3462,8 +3693,8 @@
       list.textContent = '';
       if (plugins.length === 0) {
         const empty = document.createElement('div');
-        empty.className = 'sodalia-row-hint';
-        empty.textContent = '还没有插件。点右上角的 + 添加，或按提示词让 AI 给你写一个。';
+        empty.className = 'sodalia-plugin-empty';
+        empty.textContent = '还没有插件。点「添加插件」安装，或按提示词让 AI 给你写一个。';
         list.appendChild(empty);
         return;
       }
@@ -3506,85 +3737,16 @@
       });
     };
     renderList();
+    pluginListRefresh = renderList;
 
     const addBar = document.createElement('div');
     addBar.className = 'sodalia-row';
     const addHint = document.createElement('span');
     addHint.className = 'sodalia-row-hint';
     addHint.textContent = '插件在本页面内运行，只装你信得过的代码。';
-    const panel = document.createElement('div');
-    panel.className = 'sodalia-plugin-add';
-    panel.hidden = true;
-
-    const addButton = sodaliaButton('+ 添加插件', '', () => {
-      panel.hidden = !panel.hidden;
-    });
+    const addButton = sodaliaButton('+ 添加插件', '', () => openPluginDialog());
     addBar.append(addHint, addButton);
     card.appendChild(addBar);
-
-    const promptTitle = document.createElement('div');
-    promptTitle.className = 'sodalia-card-title';
-    promptTitle.textContent = '① 把这段提示词发给 AI Agent';
-    const promptBox = document.createElement('textarea');
-    promptBox.className = 'sodalia-prompt';
-    promptBox.readOnly = true;
-    promptBox.value = PLUGIN_PROMPT;
-    const copyRow = document.createElement('div');
-    copyRow.className = 'soda-folia-chip-row';
-    const copyButton = sodaliaButton('复制提示词', '', () => {
-      promptBox.select();
-      try {
-        document.execCommand('copy');
-        copyButton.textContent = '已复制';
-        setTimeout(() => { copyButton.textContent = '复制提示词'; }, 1600);
-      } catch (error) {
-        /* 忽略 */
-      }
-    });
-    copyRow.appendChild(copyButton);
-
-    const importTitle = document.createElement('div');
-    importTitle.className = 'sodalia-card-title';
-    importTitle.textContent = '② 把生成的 .SODAadd 装进来';
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.SODAadd,.json,application/json';
-    fileInput.className = 'sodalia-file';
-    const status = document.createElement('div');
-    status.className = 'sodalia-row-hint';
-
-    fileInput.addEventListener('change', () => {
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(String(reader.result));
-          if (!parsed || typeof parsed.code !== 'string' || !parsed.id) {
-            throw new Error('缺少 id 或 code');
-          }
-          const plugin = {
-            id: String(parsed.id),
-            name: String(parsed.name || parsed.id),
-            version: String(parsed.version || '1.0.0'),
-            author: String(parsed.author || ''),
-            description: String(parsed.description || ''),
-            code: String(parsed.code),
-          };
-          plugins = plugins.filter((entry) => entry.id !== plugin.id).concat(plugin);
-          savePlugins(plugins);
-          runPlugin(plugin);
-          renderList();
-          status.textContent = '已安装：' + plugin.name;
-        } catch (error) {
-          status.textContent = '安装失败：' + (error && error.message);
-        }
-      };
-      reader.readAsText(file);
-    });
-
-    panel.append(promptTitle, promptBox, copyRow, importTitle, fileInput, status);
-    card.appendChild(panel);
 
     return group;
   }
