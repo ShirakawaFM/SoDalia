@@ -183,6 +183,18 @@ Get-ChildItem $vizRoot -Recurse -File | ForEach-Object {
 }
 Write-Ok ("可视化文件 {0} 个 + overlay" -f $vizCount)
 
+# 第二个引擎（Mineradio 舞台）的静态页面
+$skinsRoot = Join-Path $PackageRoot 'payload\skins'
+$skinCount = 0
+if (Test-Path $skinsRoot) {
+    Get-ChildItem $skinsRoot -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($skinsRoot.Length + 1).Replace('\', '/')
+        $files['soda-skins/' + $rel] = @{ kind = 'new'; bytes = [System.IO.File]::ReadAllBytes($_.FullName) }
+        $skinCount++
+    }
+    Write-Ok ("舞台引擎文件 {0} 个" -f $skinCount)
+}
+
 # main.html 插入脚本（必须在主 bundle 之前）
 $htmlEntry = $files['main.html']
 if (-not $htmlEntry) { Fail 'asar 里没有 main.html，汽水版本可能不匹配' }

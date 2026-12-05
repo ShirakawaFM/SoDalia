@@ -62,6 +62,7 @@
   const SODALIA = {
     name: 'SoDalia',
     version: '1.5.0',
+    codename: '双月同辉',
     author: 'SHIRAKAWAFM',
     tagline: '汽水音乐 × Folia 可视化集成',
     repo: 'https://github.com/ShirakawaFM/SoDalia',
@@ -4735,7 +4736,7 @@
     // 关于：版本、项目地址、署名与许可
     const versionRow = document.createElement('div');
     versionRow.className = 'sodalia-row-hint';
-    versionRow.textContent = `${SODALIA.name} ${SODALIA.version} · ${SODALIA.tagline}`;
+    versionRow.textContent = `${SODALIA.name} ${SODALIA.version} · ${SODALIA.codename} · ${SODALIA.tagline}`;
     const repoRow = document.createElement('div');
     repoRow.className = 'sodalia-row';
     const repoLabel = document.createElement('span');

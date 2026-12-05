@@ -6,13 +6,15 @@
 
 <sub>Soda Music × Folia · 18 种歌词样式 · 3D 封面交互 · 10ms 级歌词对齐</sub>
 
+**v1.5 · 双月同辉**
+
 <br/>
 
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#-环境要求)
 [![Host](https://img.shields.io/badge/host-Soda%20Music%203.9.0-00C2A8?style=for-the-badge)](#-环境要求)
 [![Engine](https://img.shields.io/badge/engine-Folia%2018%20modes-f7c918?style=for-the-badge)](#-18-种歌词样式)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-3DA639?style=for-the-badge&logo=gnu&logoColor=white)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.5.0-8A2BE2?style=for-the-badge)](#)
+[![Version](https://img.shields.io/badge/version-1.5.0%20%C2%B7%20%E5%8F%8C%E6%9C%88%E5%90%8C%E8%BE%89-8A2BE2?style=for-the-badge)](#)
 
 <br/>
 
@@ -25,7 +27,7 @@
 > **一句话**：点开一首歌，封面会跟着指针立起来；再点一下，整页变成会呼吸的歌词画布——
 > 逐词发光、带中文翻译、随鼓点起伏，退出只要一个 `Esc`。
 
-> **v1.5 · 双引擎**：Folia 的 18 种歌词样式之外，新增第二个可视化引擎 —— **Mineradio 舞台**
+> **v1.5 「双月同辉」· 双引擎**：Folia 的 18 种歌词样式之外，新增第二个可视化引擎 —— **Mineradio 舞台**
 > （照源码移植的沉浸舞台：电影镜头、粒子星海、3D 歌词、13 套视觉预设）。可视化里按 `F6`
 > 或点右下角「引擎」切换；两套引擎共用同一份播放状态、频谱与时钟。
 
