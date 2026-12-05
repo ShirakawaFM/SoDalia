@@ -1,0 +1,9 @@
+{
+  "id": "beat-dot",
+  "name": "节拍点",
+  "version": "1.0.0",
+  "author": "ShirakawaFM",
+  "description": "左上角一颗随低频呼吸的绿点，开箱即用",
+  "category": "可视化",
+  "code": "var el=null;function mount(){if(el)return;el=document.createElement('div');el.style.cssText='position:fixed;left:16px;top:72px;width:12px;height:12px;border-radius:50%;background:#23d18b;opacity:.9;pointer-events:none;transition:transform 80ms linear;z-index:2147481000';document.body.appendChild(el);}mount();sodalia.on('frame',function(f){if(!el)return;el.style.transform='scale('+(1+(f.bass||0)*1.6).toFixed(3)+')';});sodalia.on('close',function(){if(el)el.style.display='none';});sodalia.on('open',function(){if(el)el.style.display='block';});"
+}

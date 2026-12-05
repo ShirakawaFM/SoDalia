@@ -2433,6 +2433,53 @@
   }
 }
 
+
+/* 插件市场：来源说明 + 重新检查 + 安装按钮 */
+.sd-mp-market-info {
+  flex: 1;
+  min-width: 0;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sd-mp-install {
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid rgba(35, 209, 139, 0.45);
+  border-radius: 6px;
+  background: rgba(35, 209, 139, 0.12);
+  color: #23d18b;
+  font: 500 12px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.sd-mp-install:hover:not(:disabled) {
+  background: rgba(35, 209, 139, 0.2);
+  border-color: rgba(35, 209, 139, 0.7);
+}
+
+.sd-mp-install:focus-visible {
+  outline: 2px solid rgba(35, 209, 139, 0.7);
+  outline-offset: 1px;
+}
+
+.sd-mp-install:disabled {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.35);
+  cursor: default;
+}
+
+.sd-mp-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sodalia-page *,
   .soda-folia-engine,
@@ -4016,9 +4063,111 @@
     '我的插件需求：「（在这里写你想要的插件，一两句话即可）」',
   ].join('\n');
 
+  // ---------------------------------------------------------------------------------------
+  // 插件市场：直接从 GitHub 仓库拉 plugins/index.json，一键安装
+  // ---------------------------------------------------------------------------------------
+  // 仓库：https://github.com/ShirakawaFM/SoDalia/tree/main/plugins
+  // raw.githubusercontent 在国内偶发不可达，所以带一个 jsDelivr 兜底；索引缓存 6 小时。
+  const MARKET = {
+    owner: 'ShirakawaFM',
+    repo: 'SoDalia',
+    branch: 'main',
+    dir: 'plugins',
+    ttlMs: 6 * 60 * 60 * 1000,
+    key: 'sodalia_market_index_v1',
+  };
+
+  function marketBase() {
+    return 'https://raw.githubusercontent.com/' + MARKET.owner + '/' + MARKET.repo + '/' + MARKET.branch + '/' + MARKET.dir + '/';
+  }
+
+  function marketMirror() {
+    return 'https://cdn.jsdelivr.net/gh/' + MARKET.owner + '/' + MARKET.repo + '@' + MARKET.branch + '/' + MARKET.dir + '/';
+  }
+
+  function readMarketCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MARKET.key) || 'null');
+      if (!raw || !Array.isArray(raw.plugins)) return null;
+      if (Date.now() - Number(raw.at || 0) > MARKET.ttlMs) return null;
+      return raw;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeMarketCache(index) {
+    try {
+      localStorage.setItem(MARKET.key, JSON.stringify({ at: Date.now(), plugins: index.plugins || [] }));
+    } catch (error) {
+      /* storage blocked */
+    }
+  }
+
+  async function fetchText(url) {
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.text();
+  }
+
+  /** 依次尝试 raw.githubusercontent → jsDelivr。 */
+  async function fetchMarketIndex(force) {
+    if (!force) {
+      const cached = readMarketCache();
+      if (cached) return cached.plugins;
+    }
+    const errors = [];
+    for (const base of [marketBase(), marketMirror()]) {
+      try {
+        const text = await fetchText(base + 'index.json');
+        const parsed = JSON.parse(text);
+        const list = Array.isArray(parsed.plugins) ? parsed.plugins : [];
+        writeMarketCache({ plugins: list });
+        return list;
+      } catch (error) {
+        errors.push(String((error && error.message) || error));
+      }
+    }
+    throw new Error(errors.join(' / ') || '无法连接插件市场');
+  }
+
+  async function fetchMarketPlugin(entry) {
+    const file = String(entry.file || entry.id + '.SODAadd');
+    const errors = [];
+    for (const base of [marketBase(), marketMirror()]) {
+      try {
+        const text = await fetchText(base + encodeURIComponent(file));
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed.code !== 'string' || !parsed.id) throw new Error('插件文件格式不对');
+        return parsed;
+      } catch (error) {
+        errors.push(String((error && error.message) || error));
+      }
+    }
+    throw new Error(errors.join(' / ') || '下载失败');
+  }
+
+  function installPluginPayload(parsed) {
+    const plugin = {
+      id: String(parsed.id),
+      name: String(parsed.name || parsed.id),
+      version: String(parsed.version || '1.0.0'),
+      author: String(parsed.author || ''),
+      description: String(parsed.description || ''),
+      category: String(parsed.category || '工具'),
+      code: String(parsed.code),
+    };
+    plugins = plugins.filter((entry) => entry.id !== plugin.id).concat(plugin);
+    savePlugins(plugins);
+    runPlugin(plugin);
+    refreshPluginList();
+    return plugin;
+  }
+
   /** 插件市场：标题 / 标签页 / 搜索 / 分类 / 双列卡片（照 DSH 插件市场那页的骨架）。 */
   function openPluginDialog(initialTab) {
-    const state = { tab: initialTab === 'add' ? 'add' : 'installed', query: '', category: 'all' };
+    const state = { tab: initialTab || 'market', query: '', category: 'all' };
+    const marketState = { loading: false, error: '', plugins: null };
 
     const backdrop = document.createElement('div');
     backdrop.className = 'sodalia-modal sodalia-market';
@@ -4030,7 +4179,6 @@
     shell.setAttribute('aria-label', 'SoDalia 插件');
     shell.tabIndex = -1;
 
-    // --- header -----------------------------------------------------------------------------
     const head = document.createElement('div');
     head.className = 'sd-mp-head';
     const headText = document.createElement('div');
@@ -4039,7 +4187,7 @@
     title.textContent = '插件';
     const sub = document.createElement('p');
     sub.className = 'sd-mp-sub';
-    sub.textContent = '用 .SODAadd 扩展 SoDalia 的可视化与交互';
+    sub.textContent = '来自 GitHub 的社区插件，或你自己的 .SODAadd';
     headText.append(title, sub);
     const closeButton = document.createElement('button');
     closeButton.type = 'button';
@@ -4048,18 +4196,17 @@
     closeButton.textContent = '\u00d7';
     head.append(headText, closeButton);
 
-    // --- tabs -------------------------------------------------------------------------------
     const tabs = document.createElement('div');
     tabs.className = 'sd-mp-tabs';
     const tabButtons = {};
     [
+      { id: 'market', label: '插件市场' },
       { id: 'installed', label: '已安装' },
       { id: 'add', label: '添加插件' },
     ].forEach((tab) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'sd-mp-tab';
-      button.dataset.tab = tab.id;
       button.textContent = tab.label;
       button.addEventListener('click', () => {
         state.tab = tab.id;
@@ -4068,16 +4215,33 @@
       tabs.appendChild(button);
       tabButtons[tab.id] = button;
     });
-    const tabsRight = document.createElement('span');
-    tabsRight.className = 'sd-mp-tabs-note';
-    tabsRight.textContent = '本页面内运行 · 只装你信得过的代码';
-    tabs.appendChild(tabsRight);
+    const tabsNote = document.createElement('span');
+    tabsNote.className = 'sd-mp-tabs-note';
+    tabsNote.textContent = '本页面内运行 · 只装你信得过的代码';
+    tabs.appendChild(tabsNote);
 
-    // --- body -------------------------------------------------------------------------------
     const body = document.createElement('div');
     body.className = 'sd-mp-body';
 
-    // 已安装面板
+    // --- 市场面板 -----------------------------------------------------------------------------
+    const marketPanel = document.createElement('div');
+    marketPanel.className = 'sd-mp-panel';
+
+    const marketBar = document.createElement('div');
+    marketBar.className = 'sd-mp-search-row';
+    const marketInfo = document.createElement('span');
+    marketInfo.className = 'sd-mp-market-info';
+    marketInfo.textContent = '来源：github.com/' + MARKET.owner + '/' + MARKET.repo + '/plugins';
+    const refreshButton = sodaliaButton('重新检查', '', () => {
+      loadMarket(true);
+    });
+    marketBar.append(marketInfo, refreshButton);
+
+    const marketGrid = document.createElement('div');
+    marketGrid.className = 'sd-mp-grid';
+    marketPanel.append(marketBar, marketGrid);
+
+    // --- 已安装面板 ---------------------------------------------------------------------------
     const installedPanel = document.createElement('div');
     installedPanel.className = 'sd-mp-panel';
 
@@ -4087,11 +4251,11 @@
     searchWrap.className = 'sd-mp-search';
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
-    searchInput.placeholder = '搜索插件';
+    searchInput.placeholder = '搜索已安装的插件';
     searchInput.className = 'sd-mp-search-input';
     searchInput.addEventListener('input', () => {
       state.query = searchInput.value.trim().toLowerCase();
-      renderCards();
+      renderInstalled();
     });
     searchWrap.appendChild(searchInput);
     const installedCount = document.createElement('span');
@@ -4113,7 +4277,7 @@
       button.textContent = category;
       button.addEventListener('click', () => {
         state.category = index === 0 ? 'all' : category;
-        renderCards();
+        renderInstalled();
       });
       catRow.appendChild(button);
       catButtons.push({ button, category: index === 0 ? 'all' : category });
@@ -4121,10 +4285,9 @@
 
     const grid = document.createElement('div');
     grid.className = 'sd-mp-grid';
-
     installedPanel.append(searchRow, catRow, grid);
 
-    // 添加面板
+    // --- 添加面板 -----------------------------------------------------------------------------
     const addPanel = document.createElement('div');
     addPanel.className = 'sd-mp-panel sd-mp-add';
 
@@ -4186,19 +4349,7 @@
         try {
           const parsed = JSON.parse(String(reader.result));
           if (!parsed || typeof parsed.code !== 'string' || !parsed.id) throw new Error('缺少 id 或 code');
-          const plugin = {
-            id: String(parsed.id),
-            name: String(parsed.name || parsed.id),
-            version: String(parsed.version || '1.0.0'),
-            author: String(parsed.author || ''),
-            description: String(parsed.description || ''),
-            category: String(parsed.category || '工具'),
-            code: String(parsed.code),
-          };
-          plugins = plugins.filter((entry) => entry.id !== plugin.id).concat(plugin);
-          savePlugins(plugins);
-          runPlugin(plugin);
-          refreshPluginList();
+          const plugin = installPluginPayload(parsed);
           status.textContent = '已安装：' + plugin.name;
           state.tab = 'installed';
           render();
@@ -4210,23 +4361,13 @@
     });
 
     addPanel.append(step1, promptBox, step1Actions, step2, importCard, status);
-    body.append(installedPanel, addPanel);
-
+    body.append(marketPanel, installedPanel, addPanel);
     shell.append(head, tabs, body);
     backdrop.appendChild(shell);
     document.body.appendChild(backdrop);
 
-    // --- 卡片渲染 ----------------------------------------------------------------------------
-    function pluginCards() {
-      const query = state.query;
-      return plugins.filter((plugin) => {
-        if (state.category !== 'all' && (plugin.category || '工具') !== state.category) return false;
-        if (!query) return true;
-        return (plugin.name + ' ' + plugin.id + ' ' + (plugin.description || '')).toLowerCase().indexOf(query) >= 0;
-      });
-    }
-
-    function buildCard(plugin) {
+    // --- 通用卡片 -----------------------------------------------------------------------------
+    function cardShell(plugin, options) {
       const card = document.createElement('div');
       card.className = 'sd-mp-card';
 
@@ -4234,7 +4375,7 @@
       bodyRow.className = 'sd-mp-card-body';
       const icon = document.createElement('div');
       icon.className = 'sd-mp-icon';
-      icon.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"></path></svg>';
+      icon.innerHTML = options.icon || '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path></svg>';
       const text = document.createElement('div');
       text.className = 'sd-mp-card-text';
       const name = document.createElement('div');
@@ -4254,8 +4395,98 @@
       foot.className = 'sd-mp-foot';
       const source = document.createElement('span');
       source.className = 'sd-mp-source';
-      source.textContent = '本地';
+      source.textContent = options.source || '本地';
 
+      foot.append(source);
+      if (options.controls) foot.append(options.controls);
+      const tag = document.createElement('span');
+      tag.className = 'sd-mp-tag';
+      tag.textContent = plugin.category || '工具';
+      foot.append(tag);
+
+      card.append(bodyRow, desc, foot);
+      return card;
+    }
+
+    // --- 市场渲染 -----------------------------------------------------------------------------
+    function marketCard(entry) {
+      const installed = plugins.find((item) => item.id === entry.id);
+      const controls = document.createElement('button');
+      controls.type = 'button';
+      controls.className = 'sd-mp-install';
+      const sameVersion = installed && installed.version === entry.version;
+      controls.textContent = sameVersion ? '已安装' : (installed ? '更新' : '安装');
+      controls.disabled = Boolean(sameVersion);
+      controls.addEventListener('click', async () => {
+        controls.disabled = true;
+        controls.textContent = '安装中…';
+        try {
+          const payload = await fetchMarketPlugin(entry);
+          const plugin = installPluginPayload({
+            ...payload,
+            category: payload.category || entry.category,
+          });
+          marketState.plugins = marketState.plugins || [];
+          renderMarket();
+          refreshPluginList();
+          log('market install', plugin.name);
+          controls.textContent = '已安装';
+        } catch (error) {
+          controls.disabled = false;
+          controls.textContent = '重试';
+          marketState.error = String((error && error.message) || error);
+          renderMarket();
+        }
+      });
+      return cardShell(entry, { source: 'GitHub', controls, icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18c-4 1-4-2-6-2"></path><path d="M15 21v-3a3 3 0 0 0-.9-2.4c3-.3 5.9-1.5 5.9-6.6a5 5 0 0 0-1.4-3.5 4.6 4.6 0 0 0-.1-3.5s-1.1-.3-3.5 1.3a12 12 0 0 0-6 0C6.6 1.7 5.5 2 5.5 2a4.6 4.6 0 0 0-.1 3.5A5 5 0 0 0 4 9c0 5 2.9 6.3 5.9 6.6A3 3 0 0 0 9 18v3"></path></svg>' });
+    }
+
+    function renderMarket() {
+      marketGrid.textContent = '';
+      if (marketState.loading) {
+        const loading = document.createElement('div');
+        loading.className = 'sd-mp-empty';
+        loading.textContent = '正在从 GitHub 拉取插件列表…';
+        marketGrid.appendChild(loading);
+        return;
+      }
+      if (marketState.error && (!marketState.plugins || marketState.plugins.length === 0)) {
+        const failure = document.createElement('div');
+        failure.className = 'sd-mp-empty';
+        failure.textContent = '拉取失败：' + marketState.error + '（点「重新检查」重试）';
+        marketGrid.appendChild(failure);
+        return;
+      }
+      const list = marketState.plugins || [];
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'sd-mp-empty';
+        empty.textContent = '市场里还没有插件。可以在插件仓库提 PR 添加。';
+        marketGrid.appendChild(empty);
+        return;
+      }
+      list.forEach((entry) => marketGrid.appendChild(marketCard(entry)));
+    }
+
+    async function loadMarket(force) {
+      if (marketState.loading) return;
+      marketState.loading = true;
+      marketState.error = '';
+      renderMarket();
+      try {
+        marketState.plugins = await fetchMarketIndex(force);
+      } catch (error) {
+        marketState.error = String((error && error.message) || error);
+      } finally {
+        marketState.loading = false;
+        renderMarket();
+      }
+    }
+
+    // --- 已安装渲染 ---------------------------------------------------------------------------
+    function installedCard(plugin) {
+      const controls = document.createElement('div');
+      controls.className = 'sd-mp-controls';
       const toggle = document.createElement('input');
       toggle.type = 'checkbox';
       toggle.className = 'sodalia-check';
@@ -4266,7 +4497,6 @@
         settings.pluginEnabled[plugin.id] = toggle.checked;
         persistSettings();
       });
-
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'sodalia-btn is-danger';
@@ -4275,45 +4505,45 @@
         plugins = plugins.filter((entry) => entry.id !== plugin.id);
         savePlugins(plugins);
         refreshPluginList();
-        renderCards();
+        renderInstalled();
       });
-
-      const tag = document.createElement('span');
-      tag.className = 'sd-mp-tag';
-      tag.textContent = plugin.category || '工具';
-
-      foot.append(source, toggle, remove, tag);
-      card.append(bodyRow, desc, foot);
-      return card;
+      controls.append(toggle, remove);
+      return cardShell(plugin, { source: '本地', controls });
     }
 
-    function renderCards() {
+    function renderInstalled() {
       grid.textContent = '';
-      const list = pluginCards();
+      const query = state.query;
+      const list = plugins.filter((plugin) => {
+        if (state.category !== 'all' && (plugin.category || '工具') !== state.category) return false;
+        if (!query) return true;
+        return (plugin.name + ' ' + plugin.id + ' ' + (plugin.description || '')).toLowerCase().indexOf(query) >= 0;
+      });
       installedCount.textContent = String(plugins.length);
       catButtons.forEach(({ button, category }) => {
         button.classList.toggle('is-active', category === state.category);
       });
-
       if (list.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'sd-mp-empty';
         empty.textContent = plugins.length === 0
-          ? '还没有插件。切到「添加插件」把 .SODAadd 装进来。'
+          ? '还没有安装插件。去「插件市场」看看，或切到「添加插件」导入 .SODAadd。'
           : '没有匹配的插件。换个关键词或分类试试。';
         grid.appendChild(empty);
         return;
       }
-      list.forEach((plugin) => grid.appendChild(buildCard(plugin)));
+      list.forEach((plugin) => grid.appendChild(installedCard(plugin)));
     }
 
     function render() {
       Object.keys(tabButtons).forEach((id) => {
         tabButtons[id].classList.toggle('is-active', state.tab === id);
       });
+      marketPanel.hidden = state.tab !== 'market';
       installedPanel.hidden = state.tab !== 'installed';
       addPanel.hidden = state.tab !== 'add';
-      if (state.tab === 'installed') renderCards();
+      if (state.tab === 'market' && marketState.plugins === null && !marketState.error) loadMarket(false);
+      if (state.tab === 'installed') renderInstalled();
     }
 
     // --- 关闭 --------------------------------------------------------------------------------
@@ -4373,7 +4603,7 @@
 
     const actions = document.createElement('div');
     actions.className = 'soda-folia-chip-row';
-    const manage = sodaliaButton('打开插件页', '', () => openPluginDialog('installed'));
+    const manage = sodaliaButton('插件市场', '', () => openPluginDialog('market'));
     const add = sodaliaButton('+ 添加插件', '', () => openPluginDialog('add'));
     actions.append(manage, add);
 
