@@ -65,3 +65,14 @@
 
 - 设置页：卡片分组，单列，最大宽度随容器；**不做嵌套卡片**（插件安装区是卡片内的分区，靠分隔线）。
 - 可视化顶栏：胶囊贴边 12px，高度 30px，左右各一簇，中间留空给画面。
+
+## 附：从汽水渲染层反查到的真实数值（SoDalia 设置页逐值对齐）
+
+| 来源文件 | 数值 |
+| --- | --- |
+| `renderer/components/Card.vue` | `border-radius: 12px`；`background: rgba(255,255,255,.05)` |
+| `renderer/components/SettingMenuItem.vue` | `padding: 15px 16px`；`gap: 12px`；标题 `14px/500 rgba(255,255,255,.85)`；说明 `13px/400 rgba(255,255,255,.5)`；右侧副标 `13px/400 rgba(255,255,255,.35)` |
+| `renderer/pages/Setting.vue` | `.menu { gap: 24px }`；`.menu-item { gap: 12px }`；`.menu-item > .title { 13px/500 rgba(255,255,255,.5) }`；`.nav-item { 14px/500 rgba(255,255,255,.5)，hover 白 10% + 8px 圆角，active 白字 + "·" }` |
+| `renderer/components/Switch.vue` | `50×30 / r15`；关 `rgb(72,72,74)`、开 `rgb(0,203,100)`；knob `26×26`，`translate(2px)→translate(22px)`，`transition .3s cubic-bezier(.3,1.05,.4,1.05)`，`box-shadow: 2px 2px 4px rgba(0,0,0,.2)` |
+
+SoDalia 设置页的结构也按它来：**分组标题在卡片外**（`.sodalia-group-title` + `.sodalia-card`），组与组间隔 24px，行内不画分隔线。

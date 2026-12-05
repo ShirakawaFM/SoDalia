@@ -1576,6 +1576,388 @@
   outline-offset: 2px;
 }
 
+
+/* --- Soda 源码逐值对齐 ---------------------------------------------------------------------
+   数值全部取自汽水渲染层源码（work/soda_src）：
+     Card.vue            border-radius 12px; background rgba(255,255,255,.05)
+     SettingMenuItem.vue padding 15px 16px; gap 12px;
+                         .title 14px/500 rgba(255,255,255,.85);
+                         .tip 13px/400 rgba(255,255,255,.5)
+     Setting.vue         .menu gap 24px; .menu-item gap 12px;
+                         .menu-item > .title 13px/500 rgba(255,255,255,.5)
+     Switch.vue          50x30 r15; 关 rgb(72,72,74) 开 rgb(0,203,100);
+                         knob 26x26 translate(2px)->translate(22px),
+                         transition .3s cubic-bezier(.3,1.05,.4,1.05),
+                         shadow 2px 2px 4px rgba(0,0,0,.2)
+------------------------------------------------------------------------------------------ */
+
+.sodalia-page {
+  margin: 0 0 24px;
+  font: 13px/1.5 "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  letter-spacing: 0;
+}
+
+/* 分组：标题在卡片外，间距 12；组与组之间 24 */
+.sodalia-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sodalia-group + .sodalia-group {
+  margin-top: 24px;
+}
+
+.sodalia-group-title {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* 顶部标识：和分组标题同一条基线 */
+.sodalia-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 12px;
+  margin: 0 0 4px;
+  border: 0;
+  background: none;
+}
+
+.sodalia-badge {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: 600 11px/1 "PingFang SC", system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mag-text {
+  font: 600 14px/1.3 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sodalia-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+/* Card.vue */
+.sodalia-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+/* SettingMenuItem.vue */
+.sodalia-row {
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 16px;
+  border: 0;
+}
+
+.sodalia-row + .sodalia-row {
+  border-top: 0;
+}
+
+.sodalia-row-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sodalia-row-label {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.sodalia-row-hint {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.sodalia-card > .sodalia-row-hint {
+  padding: 0 16px 15px;
+}
+
+/* Switch.vue 逐值：50x30 / r15 / 关 rgb(72,72,74) / 开 rgb(0,203,100) / knob 26 */
+.soda-folia-switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  flex: 0 0 50px;
+  padding: 0;
+  border: 0;
+  border-radius: 15px;
+  background-color: rgb(72, 72, 74);
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.soda-folia-switch.is-on {
+  background-color: rgb(0, 203, 100);
+}
+
+.soda-folia-switch-knob {
+  position: absolute;
+  top: calc(50% - 13px);
+  left: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 100%;
+  background-color: #fff;
+  box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+  transform: translate(2px);
+  transition: transform 0.3s cubic-bezier(0.3, 1.05, 0.4, 1.05);
+}
+
+.soda-folia-switch.is-on .soda-folia-switch-knob {
+  transform: translate(22px);
+}
+
+.soda-folia-switch:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
+/* 分段控件：汽水没有现成的，用它的次要文字色 + 白 8% 底做一个安静的三档 */
+.soda-folia-chip-row {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.soda-folia-quality-option {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font: 500 13px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.soda-folia-quality-option:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.soda-folia-quality-option.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.soda-folia-quality-option:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+/* 输入与按钮：沿用汽水的 13px / 8px 圆角 / 白 8% 底 */
+.sodalia-input {
+  width: 64px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 13px/1 "PingFang SC", system-ui, sans-serif;
+  text-align: right;
+}
+
+.sodalia-input:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.sodalia-check {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  accent-color: rgb(0, 203, 100);
+  cursor: pointer;
+}
+
+.sodalia-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font: 500 13px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.sodalia-btn:hover {
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sodalia-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.sodalia-btn:disabled {
+  color: rgba(255, 255, 255, 0.28);
+  cursor: not-allowed;
+  background: none;
+}
+
+.sodalia-btn.is-danger {
+  color: rgba(255, 120, 120, 0.85);
+}
+
+.sodalia-btn.is-danger:hover {
+  background: rgba(255, 120, 120, 0.1);
+}
+
+.sodalia-btn.is-confirm {
+  background: rgba(255, 120, 120, 0.16);
+  color: #ffb3b3;
+}
+
+/* 插件区 / 提示词 / 文件选择：都放在卡片里，靠 15px 内边距对齐 */
+.sodalia-plugin-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sodalia-plugin-add {
+  padding: 0 16px 15px;
+  border: 0;
+  background: none;
+}
+
+.sodalia-prompt {
+  width: 100%;
+  height: 150px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+  resize: vertical;
+}
+
+.sodalia-prompt:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.sodalia-file {
+  margin: 4px 0;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+}
+
+.sodalia-file::file-selector-button {
+  margin-right: 8px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 13px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.sodalia-status {
+  padding: 0 0 10px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.sodalia-status code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.8);
+  font: 12px ui-monospace, Consolas, monospace;
+}
+
+.sodalia-legal {
+  padding: 0 16px 15px;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.sodalia-link {
+  color: rgba(255, 255, 255, 0.7);
+  text-decoration: none;
+}
+
+.sodalia-link:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sodalia-page ::selection {
+  background: rgba(0, 203, 100, 0.28);
+  color: #fff;
+}
+
+/* 顶栏胶囊：汽水的深色圆角块（8px） */
+.soda-folia-engine,
+.soda-folia-close {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 13px/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.soda-folia-engine:hover,
+.soda-folia-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.soda-folia-engine:focus-visible,
+.soda-folia-close:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sodalia-page *,
   .soda-folia-engine,
@@ -2866,15 +3248,18 @@
     return row;
   }
 
+  // 对齐 Setting.vue：一个 .menu-item 是「标题 + Card」，两者间距 12px。
   function sodaliaCard(title, rows) {
+    const group = document.createElement('div');
+    group.className = 'sodalia-group';
+    const head = document.createElement('div');
+    head.className = 'sodalia-group-title';
+    head.textContent = title;
     const card = document.createElement('div');
     card.className = 'sodalia-card';
-    const head = document.createElement('div');
-    head.className = 'sodalia-card-title';
-    head.textContent = title;
-    card.appendChild(head);
     rows.forEach((row) => card.appendChild(row));
-    return card;
+    group.append(head, card);
+    return group;
   }
 
   function sodaliaSwitch(key) {
@@ -3058,13 +3443,16 @@
   ].join('\n');
 
   function buildPluginSection() {
-    const card = document.createElement('div');
-    card.className = 'sodalia-card';
+    const group = document.createElement('div');
+    group.className = 'sodalia-group';
 
     const head = document.createElement('div');
-    head.className = 'sodalia-card-title';
+    head.className = 'sodalia-group-title';
     head.textContent = '插件 · ' + plugins.length + ' 个（.SODAadd）';
-    card.appendChild(head);
+
+    const card = document.createElement('div');
+    card.className = 'sodalia-card';
+    group.append(head, card);
 
     const list = document.createElement('div');
     list.className = 'sodalia-plugin-list';
@@ -3198,7 +3586,7 @@
     panel.append(promptTitle, promptBox, copyRow, importTitle, fileInput, status);
     card.appendChild(panel);
 
-    return card;
+    return group;
   }
 
   function buildSodaliaPage() {
