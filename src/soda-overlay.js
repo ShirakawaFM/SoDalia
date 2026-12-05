@@ -85,7 +85,24 @@
     dragRotate: true, // 拖拽旋转
     armMs: 3000, // 首击后等待第二击的时间
     rightClickExit: true, // 右键退出可视化
+
+    // 游戏模式：'auto' 掉帧/内存吃紧时自动接管，'on' 常开，'off' 关闭
+    gameMode: 'auto',
+    // 剩下的十项
+    coverEffects: true, // 封面交互总开关
+    ripple: true, // 点击水波
+    engine: 'folia', // 默认引擎
+    subtitleMode: 'translation', // 底部字幕：仅译文 / 原文+译文
+    confirmExit: false, // 退出二次确认
+    autoHideChrome: false, // 鼠标闲置自动收起顶栏
+    hudDefault: false, // 启动即显示诊断 HUD
+    hotkeys: true, // 全局快捷键
+    idlePause: false, // 暂停时停掉封面动效
+    perfGuard: true, // 掉帧时自动降档（画质 → 0.75x）
   };
+
+  const PLUGIN_KEY = 'sodalia_plugins';
+  const PLUGIN_SUFFIX = '.SODAadd';
 
   function loadSettings() {
     try {
@@ -107,6 +124,125 @@
   let settings = loadSettings();
   const armTimeoutMs = () => Math.min(8000, Math.max(800, Number(settings.armMs) || 3000));
 
+  // ---------------------------------------------------------------------------------------
+  // 插件系统（.SODAadd）
+  // ---------------------------------------------------------------------------------------
+  // 一个插件就是一个 JSON 文件，扩展名 .SODAadd。里面是一段代码，运行时拿到一个很小的 API：
+  //   sodalia.version / sodalia.on(event, fn) / sodalia.storage / sodalia.toast(text)
+  // 事件：'state'（播放状态变化）、'frame'（每帧频段+时间）、'open'、'close'。
+  // 插件**等价于在我们页面里执行代码**，所以设置页里明确写了"只装你自己信得过的插件"。
+
+  const PLUGIN_EVENTS = ['state', 'frame', 'open', 'close'];
+
+  function loadPlugins() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PLUGIN_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter((entry) => entry && typeof entry.code === 'string') : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function savePlugins(plugins) {
+    try {
+      localStorage.setItem(PLUGIN_KEY, JSON.stringify(plugins));
+    } catch (error) {
+      /* storage blocked */
+    }
+  }
+
+  let plugins = loadPlugins();
+  const pluginListeners = { state: [], frame: [], open: [], close: [] };
+
+  function runPlugin(plugin) {
+    if (!settings.pluginEnabled || settings.pluginEnabled[plugin.id] === false) return;
+    try {
+      const api = {
+        version: SODALIA.version,
+        on(event, listener) {
+          if (PLUGIN_EVENTS.indexOf(event) >= 0 && typeof listener === 'function') {
+            pluginListeners[event].push(listener);
+          }
+        },
+        storage: {
+          get(key, fallback) {
+            try {
+              const raw = localStorage.getItem('sodalia_plugin_' + plugin.id + '_' + key);
+              return raw === null ? fallback : JSON.parse(raw);
+            } catch (error) {
+              return fallback;
+            }
+          },
+          set(key, value) {
+            try {
+              localStorage.setItem('sodalia_plugin_' + plugin.id + '_' + key, JSON.stringify(value));
+            } catch (error) {
+              /* 忽略 */
+            }
+          },
+        },
+        toast(text) {
+          log('plugin', plugin.name, String(text || ''));
+        },
+      };
+      // eslint-disable-next-line no-new-func
+      new Function('sodalia', '"use strict";\n' + plugin.code)(api);
+      log('plugin loaded', plugin.name);
+    } catch (error) {
+      log('plugin failed', plugin.name, String(error && error.message));
+    }
+  }
+
+  function emitPlugin(event, payload) {
+    const list = pluginListeners[event];
+    for (let i = 0; i < list.length; i += 1) {
+      try {
+        list[i](payload);
+      } catch (error) {
+        /* 单个插件抛错不影响别人 */
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // 游戏模式：把"我们自己的开销"降到接近零
+  // ---------------------------------------------------------------------------------------
+  const gameMode = { active: false, forced: false, samples: [], lastToggle: 0 };
+
+  function gameModeEnabled() {
+    return settings.gameMode === 'on' || (settings.gameMode === 'auto' && gameMode.active);
+  }
+
+  function applyGameMode(active) {
+    gameMode.active = active;
+    document.documentElement.classList.toggle('sodalia-game-mode', active);
+    log('game mode', active ? 'on' : 'off');
+  }
+
+  /** 每 1.5s 采样一次自己的帧预算：连续掉帧 → 自动进游戏模式；恢复 → 退出。 */
+  function watchGameMode() {
+    let last = performance.now();
+    setInterval(() => {
+      if (settings.gameMode !== 'auto') return;
+      const now = performance.now();
+      const interval = now - last;
+      last = now;
+      // 页面被节流（后台标签）时不作为依据
+      if (interval > 5000) return;
+      gameMode.samples.push(interval);
+      if (gameMode.samples.length > 8) gameMode.samples.shift();
+      const average = gameMode.samples.reduce((sum, value) => sum + value, 0) / gameMode.samples.length;
+      if (now - gameMode.lastToggle < 6000) return;
+      if (!gameMode.active && gameMode.samples.length >= 6 && average > 60) {
+        gameMode.lastToggle = now;
+        applyGameMode(true);
+      } else if (gameMode.active && average < 45) {
+        gameMode.lastToggle = now;
+        applyGameMode(false);
+      }
+    }, 1500);
+  }
+
   // 当前引擎：Folia（歌词可视化）或 Mineradio（电影镜头舞台）。两个页面共用同一套消息协议。
   const ENGINE_KEY = 'sodalia_engine';
   const ENGINE_NAMES = ['folia', 'mineradio'];
@@ -119,7 +255,8 @@
         localStorage.setItem(ENGINE_KEY, 'folia');
       }
       const stored = localStorage.getItem(ENGINE_KEY);
-      return ENGINE_NAMES.indexOf(stored) >= 0 ? stored : 'folia';
+      if (ENGINE_NAMES.indexOf(stored) >= 0) return stored;
+      return ENGINE_NAMES.indexOf(settings.engine) >= 0 ? settings.engine : 'folia';
     } catch (error) {
       return 'folia';
     }
@@ -536,6 +673,46 @@
 .sodalia-link:hover {
   border-bottom-color: #f7c918;
 }
+.sodalia-plugin-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sodalia-plugin-add {
+  padding: 10px 0 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.sodalia-prompt {
+  width: 100%;
+  height: 190px;
+  margin: 6px 0 8px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.82);
+  font: 12px/1.6 Consolas, "Courier New", monospace;
+  resize: vertical;
+}
+
+.sodalia-file {
+  margin: 6px 0;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+}
+
+.sodalia-file::file-selector-button {
+  margin-right: 8px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .sodalia-legal {
   padding: 10px 0 12px;
   font-size: 11px;
@@ -1000,6 +1177,7 @@
       this.element.style.setProperty('-webkit-app-region', 'no-drag');
       this.element.style.setProperty('app-region', 'no-drag');
       this.startPump();
+      emitPlugin('open', { engine: currentEngine() });
       log('visualizer opened');
     }
 
@@ -1018,6 +1196,7 @@
         diag.closeStack = [];
       }
       this.element.classList.remove('is-open');
+      emitPlugin('close', { reason: reason });
       // Hand the window's drag strip back to Soda: with the inline no-drag gone, its own topbar
       // (-webkit-app-region: drag) works again and the window can be moved.
       this.element.style.removeProperty('-webkit-app-region');
@@ -1391,6 +1570,7 @@
   const SWEEP_MIN_INTERVAL_MS = 500;
 
   function scheduleSweep() {
+    if (gameModeEnabled()) return;
     if (sweepTimer !== null) return;
     sweepTimer = setTimeout(() => {
       sweepTimer = null;
@@ -1425,7 +1605,7 @@
   const TILT = { maxDeg: 9, perspective: 700, scale: 1.04 };
 
   function tiltCover(cover, clientX, clientY) {
-    if (!settings.tilt) return;
+    if (!settings.tilt || !settings.coverEffects || gameModeEnabled()) return;
     const rect = cover.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const px = (clientX - rect.left) / rect.width - 0.5;
@@ -1473,6 +1653,7 @@
 
   function onPointerDown(event) {
     if (!(event.target instanceof Element) || event.button !== 0) return;
+    if (!settings.coverEffects || gameModeEnabled()) return;
     const cover = event.target.closest(CONFIG.coverSelectors);
     if (!cover) return;
     if (!settings.press && !settings.dragRotate) return;
@@ -1593,7 +1774,7 @@
       return;
     }
     markCover(cover);
-    spawnRipple(cover, event.clientX, event.clientY);
+    if (settings.ripple) spawnRipple(cover, event.clientX, event.clientY);
 
     if (armedCover === cover) {
       // Second click on the same cover inside the window: this one is ours alone.
@@ -1947,6 +2128,206 @@
     window.location.reload();
   }
 
+  // ---------------------------------------------------------------------------------------
+  // 设置页里新增的控件：三档选择、插件列表、插件安装面板
+  // ---------------------------------------------------------------------------------------
+
+  function sodaliaChoice(key, options) {
+    const wrap = document.createElement('div');
+    wrap.className = 'soda-folia-chip-row';
+    options.forEach((option) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'soda-folia-quality-option' + (settings[key] === option.value ? ' is-active' : '');
+      button.textContent = option.label;
+      button.addEventListener('click', () => {
+        settings[key] = option.value;
+        persistSettings();
+        Array.prototype.forEach.call(wrap.children, (child) => child.classList.remove('is-active'));
+        button.classList.add('is-active');
+      });
+      wrap.appendChild(button);
+    });
+    return wrap;
+  }
+
+  /** 给用户复制给 AI Agent 的提示词：说清 .SODAadd 的格式与可用 API。 */
+  const PLUGIN_PROMPT = [
+    '你是 SoDalia（汽水音乐 × Folia 歌词可视化插件）的插件作者。',
+    '请为我写一个 SoDalia 插件，输出必须是**一个 JSON 对象**，我会把它的扩展名存为 .SODAadd。',
+    '',
+    'JSON 结构：',
+    '{',
+    '  "id": "唯一英文标识，如 my-analog-clock",',
+    '  "name": "显示名",',
+    '  "version": "1.0.0",',
+    '  "author": "你的名字",',
+    '  "description": "一句话说明",',
+    '  "code": "插件主体代码（字符串）"',
+    '}',
+    '',
+    'code 是一段 JS，运行时会拿到一个参数 sodalia：',
+    '- sodalia.version —— SoDalia 版本号',
+    '- sodalia.on(event, fn) —— 订阅事件：',
+    "    'state' 播放状态 {song, isPlaying, progressSeconds, durationSeconds}",
+    "    'frame' 每帧 {time, power, bass, mid, treble}",
+    "    'open' / 'close' 可视化打开/关闭",
+    '- sodalia.storage.get(key, fallback) / sodalia.storage.set(key, value) —— 插件私有持久化',
+    '- sodalia.toast(text) —— 写一条调试日志',
+    '',
+    '约束：',
+    '1. 不要访问网络，不要读写 localStorage 的其它键；',
+    '2. 不要修改 document.body 之外的结构，插件 UI 请自建一个 fixed 定位的容器；',
+    '3. 代码必须容错：拿不到状态时静默返回；',
+    '4. 只用标准浏览器 API（Canvas2D / CSS / Web Audio 只读）。',
+    '',
+    '请直接输出 JSON，不要解释。',
+  ].join('\n');
+
+  function buildPluginSection() {
+    const card = document.createElement('div');
+    card.className = 'sodalia-card';
+
+    const head = document.createElement('div');
+    head.className = 'sodalia-card-title';
+    head.textContent = '插件 · ' + plugins.length + ' 个（.SODAadd）';
+    card.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'sodalia-plugin-list';
+    card.appendChild(list);
+
+    const renderList = () => {
+      list.textContent = '';
+      if (plugins.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'sodalia-row-hint';
+        empty.textContent = '还没有插件。点右上角的 + 添加，或按提示词让 AI 给你写一个。';
+        list.appendChild(empty);
+        return;
+      }
+      plugins.forEach((plugin) => {
+        const row = document.createElement('div');
+        row.className = 'sodalia-row';
+        const text = document.createElement('div');
+        text.className = 'sodalia-row-text';
+        const name = document.createElement('span');
+        name.className = 'sodalia-row-label';
+        name.textContent = plugin.name || plugin.id;
+        const hint = document.createElement('span');
+        hint.className = 'sodalia-row-hint';
+        hint.textContent = [plugin.version, plugin.author, plugin.description].filter(Boolean).join(' · ');
+        text.append(name, hint);
+
+        const controls = document.createElement('div');
+        controls.className = 'soda-folia-chip-row';
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.className = 'sodalia-check';
+        settings.pluginEnabled = settings.pluginEnabled || {};
+        toggle.checked = settings.pluginEnabled[plugin.id] !== false;
+        toggle.addEventListener('change', () => {
+          settings.pluginEnabled[plugin.id] = toggle.checked;
+          persistSettings();
+        });
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'sodalia-btn is-danger';
+        remove.textContent = '删除';
+        remove.addEventListener('click', () => {
+          plugins = plugins.filter((entry) => entry.id !== plugin.id);
+          savePlugins(plugins);
+          renderList();
+        });
+        controls.append(toggle, remove);
+        row.append(text, controls);
+        list.appendChild(row);
+      });
+    };
+    renderList();
+
+    const addBar = document.createElement('div');
+    addBar.className = 'sodalia-row';
+    const addHint = document.createElement('span');
+    addHint.className = 'sodalia-row-hint';
+    addHint.textContent = '插件在本页面内运行，只装你信得过的代码。';
+    const addButton = sodaliaButton('+ 添加插件', '', () => {
+      panel.hidden = !panel.hidden;
+    });
+    panel.hidden = true;
+    addBar.append(addHint, addButton);
+    card.appendChild(addBar);
+
+    const panel = document.createElement('div');
+    panel.className = 'sodalia-plugin-add';
+
+    const promptTitle = document.createElement('div');
+    promptTitle.className = 'sodalia-card-title';
+    promptTitle.textContent = '① 把这段提示词发给 AI Agent';
+    const promptBox = document.createElement('textarea');
+    promptBox.className = 'sodalia-prompt';
+    promptBox.readOnly = true;
+    promptBox.value = PLUGIN_PROMPT;
+    const copyRow = document.createElement('div');
+    copyRow.className = 'soda-folia-chip-row';
+    const copyButton = sodaliaButton('复制提示词', '', () => {
+      promptBox.select();
+      try {
+        document.execCommand('copy');
+        copyButton.textContent = '已复制';
+        setTimeout(() => { copyButton.textContent = '复制提示词'; }, 1600);
+      } catch (error) {
+        /* 忽略 */
+      }
+    });
+    copyRow.appendChild(copyButton);
+
+    const importTitle = document.createElement('div');
+    importTitle.className = 'sodalia-card-title';
+    importTitle.textContent = '② 把生成的 .SODAadd 装进来';
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.SODAadd,.json,application/json';
+    fileInput.className = 'sodalia-file';
+    const status = document.createElement('div');
+    status.className = 'sodalia-row-hint';
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || typeof parsed.code !== 'string' || !parsed.id) {
+            throw new Error('缺少 id 或 code');
+          }
+          const plugin = {
+            id: String(parsed.id),
+            name: String(parsed.name || parsed.id),
+            version: String(parsed.version || '1.0.0'),
+            author: String(parsed.author || ''),
+            description: String(parsed.description || ''),
+            code: String(parsed.code),
+          };
+          plugins = plugins.filter((entry) => entry.id !== plugin.id).concat(plugin);
+          savePlugins(plugins);
+          runPlugin(plugin);
+          renderList();
+          status.textContent = '已安装：' + plugin.name;
+        } catch (error) {
+          status.textContent = '安装失败：' + (error && error.message);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    panel.append(promptTitle, promptBox, copyRow, importTitle, fileInput, status);
+    card.appendChild(panel);
+
+    return card;
+  }
+
   function buildSodaliaPage() {
     const page = document.createElement('div');
     page.className = 'sodalia-page';
@@ -2027,6 +2408,46 @@
       '帧率上限、歌词画质、辉光量化、静态模式等在可视化画面顶栏的「设置」里调整（那是 Folia 自己的设置项）。';
     page.appendChild(sodaliaCard('性能与画质', [perfNote]));
 
+    // 游戏模式
+    page.appendChild(
+      sodaliaCard('游戏模式', [
+        sodaliaRow(
+          '游戏模式',
+          '',
+          sodaliaChoice('gameMode', [
+            { value: 'auto', label: '自动' },
+            { value: 'on', label: '开启' },
+            { value: 'off', label: '关闭' },
+          ]),
+        ),
+      ]),
+    );
+
+    // 插件
+    page.appendChild(buildPluginSection());
+
+    // 更多（十项）
+    page.appendChild(
+      sodaliaCard('更多', [
+        sodaliaRow('封面交互总开关', '关掉后只保留双击进入可视化', sodaliaSwitch('coverEffects')),
+        sodaliaRow('点击水波', '', sodaliaSwitch('ripple')),
+        sodaliaRow('默认引擎', '下次进入可视化用哪个引擎', sodaliaChoice('engine', [
+          { value: 'folia', label: 'Folia' },
+          { value: 'mineradio', label: 'Mineradio' },
+        ])),
+        sodaliaRow('底部字幕', '', sodaliaChoice('subtitleMode', [
+          { value: 'translation', label: '仅译文' },
+          { value: 'both', label: '原文+译文' },
+        ])),
+        sodaliaRow('退出二次确认', '避免误触关掉可视化', sodaliaSwitch('confirmExit')),
+        sodaliaRow('自动收起顶栏', '鼠标闲置 3 秒后淡出', sodaliaSwitch('autoHideChrome')),
+        sodaliaRow('启动显示调试 HUD', '', sodaliaSwitch('hudDefault')),
+        sodaliaRow('全局快捷键', 'F6–F10 / Esc', sodaliaSwitch('hotkeys')),
+        sodaliaRow('暂停时停动效', '暂停后封面不再倾斜/漂移', sodaliaSwitch('idlePause')),
+        sodaliaRow('掉帧自动降档', '低于 45fps 时把歌词画质降到 0.75×', sodaliaSwitch('perfGuard')),
+      ]),
+    );
+
     // 关于：版本、项目地址、署名与许可
     const versionRow = document.createElement('div');
     versionRow.className = 'sodalia-row-hint';
@@ -2090,6 +2511,8 @@
     installStyles();
     // The settings page always mounts: it is also the place where a disabled install is repaired.
     startSodaliaSettings();
+    watchGameMode();
+    plugins.forEach(runPlugin);
     if (sodaliaDisabled()) {
       log('SoDalia is uninstalled: cover effects and the visualizer stay off');
       return;
@@ -2097,6 +2520,7 @@
     overlay = new VisualizerOverlay(transport);
     hud = new DebugHud();
     hud.start();
+    if (settings.hudDefault) hud.setVisible(true);
     sweepCovers();
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
