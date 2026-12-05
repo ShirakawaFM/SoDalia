@@ -177,6 +177,52 @@
   }
 
   // ------------------------------------------------------------------------------------
+  // 封面：喂给它的 applyCoverCanvas（02-visual/15-ripples-cover-depth.js:559）
+  //   · 它内部只做 coverTex.image = canvas 的纹理上传（跨域 canvas 允许上传，不需要读像素）
+  //   · 深度/边缘图缺失时它会自动退回中性边缘，所以 tainted 的图也能用，只是浮雕弱一点
+  //   · 先试 crossOrigin='anonymous'（能拿到干净 canvas 时用它的完整路径），失败再退普通加载
+  // ------------------------------------------------------------------------------------
+  function pushCover(img, url, tainted) {
+    try {
+      if (typeof applyCoverCanvas !== 'function') {
+        diag('cover: applyCoverCanvas missing');
+        return;
+      }
+      var size = 512;
+      var canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      var context = canvas.getContext('2d');
+      context.drawImage(img, 0, 0, size, size);
+      applyCoverCanvas(canvas, url, { coverKey: url, deferHeavy: true, seamlessTrackSwitch: true });
+      root.coverApplied = true;
+      diag('cover: applied' + (tainted ? ' (tainted → neutral depth)' : ' (cors)'));
+    } catch (error) {
+      diag('cover failed: ' + (error && error.message));
+    }
+  }
+
+  function feedCover(state) {
+    var song = state && state.song;
+    var url = song && song.coverUrl;
+    if (!url) return;
+    if (root.coverUrl === url && root.coverApplied) return;
+    root.coverUrl = url;
+
+    var clean = new Image();
+    clean.crossOrigin = 'anonymous';
+    clean.onload = function () { pushCover(clean, url, false); };
+    clean.onerror = function () {
+      // 图床不给 CORS 头时，crossOrigin 的加载会失败：退回普通加载（canvas 会 taint，但纹理仍可上传）
+      var plain = new Image();
+      plain.onload = function () { pushCover(plain, url, true); };
+      plain.onerror = function () { diag('cover: image load failed'); };
+      plain.src = url;
+    };
+    clean.src = url;
+  }
+
+  // ------------------------------------------------------------------------------------
   // 4. 播放时钟 / 频谱：写进它的全局
   // ------------------------------------------------------------------------------------
   var fakeAudio = {
@@ -281,6 +327,7 @@
       root.playing = Boolean(state.isPlaying);
       if (state.isPlaying) root.time = Number(state.progressSeconds) || root.time;
       applyLyrics(state);
+      feedCover(state);
     } else if (message.type === 'key') {
       if (message.key === 'F7') cyclePreset(-1);
       else if (message.key === 'F8') cyclePreset(1);

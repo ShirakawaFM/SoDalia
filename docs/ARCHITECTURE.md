@@ -102,3 +102,24 @@ Folia 有开关 `glowBlurQuantize`（辉光改 `drop-shadow()` 滤镜、模糊�
 - **拖拽**：位移 >5px 才算拖动，0.45°/px、上限 ±34°；拖动后的那次 `click` 被吞掉（避免误 arm / 误进入）；原生 `dragstart` 一律 `preventDefault`。
 - **双击语义**：首击 ripple + `armed`（白描边 + 提示），`armTimeoutMs`（默认 3000，可在设置页改）内再点同一封面才进入可视化；点别处立即解除。
 - **拖拽区**：汽水的 `.topbar` / `.logo-container` 是 `-webkit-app-region: drag`，而 app-region 在 DOM 命中判定**之前**生效，所以 overlay **打开时**必须声明 `no-drag`（否则顶栏按钮点不动）；**关闭时必须撤掉**（否则整个窗口拖不动）。
+
+## 10. 第二个引擎：Mineradio 舞台
+
+`CONFIG.engines` 有两个入口，共用一套 postMessage 协议（`state` / `frame` / `key` / `ready` / `perf`）：
+
+| 引擎 | 页面 | 说明 |
+| --- | --- | --- |
+| `folia` | `soda-folia-visualizer/host/index.html` | Folia 渲染器 + 18 种歌词样式 + 原生调参面板 |
+| `mineradio` | `soda-skins/mineradio-port/site/index.html` | Mineradio 的 `public/` 原样运行（Three.js r128 + 105 模块），我们只加 `sodalia-bridge.js` |
+
+`F6` 或右下角胶囊切换，选择记在 `localStorage.sodalia_engine`；目标页 15 秒内没有 `ready`
+且没有任何消息，就自动退回 Folia（避免半成品页面把用户留在黑屏）。
+
+`mineradio` 引擎的边界全在桥里：
+
+- **时钟**：它读全局 `audio.currentTime` → 代理对象返回汽水时间；
+- **频谱**：保留它自己的 `analyser.getByteFrequencyData` 调用，用父页 FFT 填充，`beatBandRms` 与节拍引擎照跑；
+- **歌词**：交给它自己的 `parseYrcText` / `parseLyricText` / `finalizeLyricLineDurations` / `attachLyricTranslations`；
+- **封面**：`applyCoverCanvas(canvas, url, …)`（纹理上传，允许跨域 canvas）；
+- **壳**：`body > *` 隐藏，只留 `#canvas-container`，再调它自己的 `setImmersiveMode(true)`；
+- **设置**：左上角胶囊面板直接调 `setPreset(i)` / `fx.intensity` + `syncFxUniforms()`（13 套预设）。

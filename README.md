@@ -12,7 +12,7 @@
 [![Host](https://img.shields.io/badge/host-Soda%20Music%203.9.0-00C2A8?style=for-the-badge)](#-环境要求)
 [![Engine](https://img.shields.io/badge/engine-Folia%2018%20modes-f7c918?style=for-the-badge)](#-18-种歌词样式)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-3DA639?style=for-the-badge&logo=gnu&logoColor=white)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-8A2BE2?style=for-the-badge)](#)
+[![Version](https://img.shields.io/badge/version-1.5.0-8A2BE2?style=for-the-badge)](#)
 
 <br/>
 
@@ -24,6 +24,10 @@
 
 > **一句话**：点开一首歌，封面会跟着指针立起来；再点一下，整页变成会呼吸的歌词画布——
 > 逐词发光、带中文翻译、随鼓点起伏，退出只要一个 `Esc`。
+
+> **v1.5 · 双引擎**：Folia 的 18 种歌词样式之外，新增第二个可视化引擎 —— **Mineradio 舞台**
+> （照源码移植的沉浸舞台：电影镜头、粒子星海、3D 歌词、13 套视觉预设）。可视化里按 `F6`
+> 或点右下角「引擎」切换；两套引擎共用同一份播放状态、频谱与时钟。
 
 > **态度**：SoDalia 是**非官方**集成项目。可视化引擎是 [Folia](https://github.com/chthollyphile/folia-major)
 > （作者 **chthollyphile**，AGPL-3.0），本项目只做"宿主、桥接、打磨"，并按 AGPL-3.0 开放全部源码。
@@ -308,11 +312,11 @@ Folia 有一个开关 `glowBlurQuantize`（辉光改 `drop-shadow()` 滤镜、�
 
 <div align="center">
 
-[![Download](https://img.shields.io/badge/download-SoDalia--1.0.0--oneclick.zip-8A2BE2?style=for-the-badge&logo=github)](https://github.com/ShirakawaFM/SoDalia/releases/latest)
+[![Download](https://img.shields.io/badge/download-SoDalia--1.5.0--oneclick.zip-8A2BE2?style=for-the-badge&logo=github)](https://github.com/ShirakawaFM/SoDalia/releases/latest)
 
 </div>
 
-1. 从 [Releases](https://github.com/ShirakawaFM/SoDalia/releases/latest) 下载 `SoDalia-1.0.0-oneclick.zip`；
+1. 从 [Releases](https://github.com/ShirakawaFM/SoDalia/releases/latest) 下载 `SoDalia-1.5.0-oneclick.zip`；
 2. **解压到任意目录**（别只把 `.cmd` 拖出来，`lib/` 与 `payload/` 要跟着）；
 3. 完全退出汽水（托盘图标右键 → 退出）；
 4. 双击 **`Install-SoDalia.cmd`**，看到「安装完成」即结束，安装器会自动拉起汽水；
