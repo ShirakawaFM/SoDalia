@@ -279,8 +279,16 @@ body {
 }
 
 .soda-folia-settings-body {
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--st-t1, rgba(255, 255, 255, 0.8));
+}
+
+/* kit 的行距/卡片在窄栏里已经自洽，这里只兜底：面板里不再继承汽水顶栏的白字重 */
+.soda-folia-settings-body * {
+  box-sizing: border-box;
 }
 
 .soda-folia-range {

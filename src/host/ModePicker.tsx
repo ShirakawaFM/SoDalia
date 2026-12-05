@@ -15,6 +15,9 @@ import { useTranslation } from 'react-i18next';
 
 import { VISUALIZER_REGISTRY } from '../folia/src/components/visualizer/registry';
 import { getVisualizerTuning } from '../folia/src/components/visualizer/tuningRegistry';
+import { useVisualizerTunings } from '../folia/src/components/visualizer/useVisualizerTunings';
+import { settingsTokens, SettingsKitThemeContext } from '../folia/src/components/modal/settings/kit/kitTheme';
+import { kitMotionTokens, useKitReducedMotion } from '../folia/src/components/modal/settings/kit/motion';
 import { LYRIC_RENDER_SCALES } from '../folia/src/utils/lyricRenderQuality';
 import { useVisualizerSettingsStore } from '../folia/src/stores/useVisualizerSettingsStore';
 import { useThemeSettingsStore } from '../folia/src/stores/useThemeSettingsStore';
@@ -41,6 +44,10 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
   const renderQuality = useVisualizerSettingsStore((state) => state.lyricRenderQuality);
   const setRenderQuality = useVisualizerSettingsStore((state) => state.handleSetLyricRenderQuality);
   const theme = useThemeSettingsStore((state) => state.theme);
+  const isDaylight = useThemeSettingsStore((state) => state.isDaylight);
+  // 订阅式取 tuning：面板改完立刻拿到新值，渲染器也用同一份（VisualizerHost 里同一个 hook）。
+  const tunings = useVisualizerTunings();
+  const reducedMotion = useKitReducedMotion();
 
   const entries = useMemo(
     () => [...VISUALIZER_REGISTRY].sort((a, b) => a.order - b.order),
@@ -52,26 +59,25 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
 
   const panelProps: VisualizerSettingsPanelProps | null = useMemo(() => {
     if (!settingsEntry?.renderSettingsPanel) return null;
-    const store = useVisualizerSettingsStore.getState() as unknown as Record<string, unknown>;
-    const bundle = collectTunings(store);
-    const tuning = bundle[settingsEntry.mode];
     // The tuning's own declaration says where it is stored and which action saves a patch.
     const adapter = getVisualizerTuning(settingsEntry.mode);
     const setterKey = adapter?.settingsSetterKey;
-    const setter = setterKey ? (store[setterKey] as ((p: object) => void) | undefined) : undefined;
     return {
       t,
-      isDaylight: false,
+      isDaylight,
       theme,
-      controlCardBg: 'rgba(255,255,255,0.06)',
+      controlCardBg: isDaylight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
       rangeInputClass: 'soda-folia-range',
-      tuning: tuning ?? {},
+      tuning: (tunings as unknown as Record<string, Record<string, unknown>>)[settingsEntry.mode] ?? {},
       onTuningChange: (patch: Record<string, unknown>) => {
+        // 每次都从 store 现取 setter：store 的 action 是稳定的，但这么写避免闭包拿到旧引用。
+        const state = useVisualizerSettingsStore.getState() as unknown as Record<string, unknown>;
+        const setter = setterKey ? (state[setterKey] as ((p: object) => void) | undefined) : undefined;
         if (typeof setter === 'function') setter(patch);
       },
-      settings: store as never,
+      settings: useVisualizerSettingsStore.getState() as never,
     };
-  }, [settingsEntry, t, theme]);
+  }, [settingsEntry, t, theme, isDaylight, tunings]);
 
   const label = activeEntry ? t(activeEntry.labelKey, activeEntry.labelFallback) : '';
 
@@ -149,7 +155,19 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
                   ×
                 </button>
               </div>
-              <div className="soda-folia-settings-body">{settingsEntry.renderSettingsPanel(panelProps)}</div>
+              <div
+                className="st-window soda-folia-settings-body"
+                style={{
+                  ...settingsTokens(isDaylight, theme),
+                  ...kitMotionTokens(reducedMotion),
+                  // Folia 的设置窗会把 --text-primary 一起设在根上；宿主页没有它，kit 的颜色会算不出来。
+                  '--text-primary': isDaylight ? '#111111' : '#f4f4f5',
+                } as React.CSSProperties}
+              >
+                <SettingsKitThemeContext.Provider value={{ isDaylight, theme }}>
+                  {settingsEntry.renderSettingsPanel(panelProps)}
+                </SettingsKitThemeContext.Provider>
+              </div>
             </div>
           )}
 
