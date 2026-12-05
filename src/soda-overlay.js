@@ -1176,6 +1176,406 @@
   outline-offset: 2px;
 }
 
+
+/* --- SoDalia · Soda 原生外观 ---------------------------------------------------------------
+   对齐汽水自己的设置页：近黑底、#1a1a1e 卡片、10px 圆角、无边框、行内细分隔线、
+   iOS 风格绿色开关（#23d18b）、13px 正文 / 12px 灰色副标题、分段控件用 6% 白底。
+   这一层覆盖前面的 impeccable 值：用户要的是"看起来像汽水自己的设置"。
+-------------------------------------------------------------------------------------------- */
+
+.sodalia-page {
+  --sd-bg: #101014;
+  --sd-card: #1a1a1e;
+  --sd-card-2: #202026;
+  --sd-line: rgba(255, 255, 255, 0.06);
+  --sd-fg: rgba(255, 255, 255, 0.92);
+  --sd-fg-2: rgba(255, 255, 255, 0.64);
+  --sd-fg-3: rgba(255, 255, 255, 0.42);
+  --sd-green: #23d18b;
+  --sd-green-ink: #04140c;
+  --sd-radius-card: 10px;
+  --sd-radius-control: 7px;
+
+  margin: 0 0 24px;
+  font: 13px/1.5 "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  color: var(--sd-fg);
+  letter-spacing: 0;
+}
+
+/* 顶部：像汽水的"关于汽水"标题区，不放渐变、不放胶囊 */
+.sodalia-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--sd-line);
+  background: none;
+}
+
+.sodalia-badge {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 8px;
+  background: var(--sd-card);
+  color: var(--sd-green);
+  font: 700 11px/1 "PingFang SC", system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mag-text {
+  font: 600 14px/1.3 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--sd-fg);
+}
+
+.sodalia-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+/* 卡片：汽水那种一整块，无边框，圆角 10 */
+.sodalia-card {
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--sd-radius-card);
+  background: var(--sd-card);
+}
+
+.sodalia-card + .sodalia-card {
+  margin-top: 12px;
+}
+
+/* 卡片内的分组标题：小、灰、安静 */
+.sodalia-card-title {
+  padding: 16px 0 4px;
+  font: 600 12px/1.4 "PingFang SC", system-ui, sans-serif;
+  letter-spacing: 0;
+  color: var(--sd-fg-2);
+}
+
+/* 行：汽水的 48px 行高、16px 内边距、细分隔线；首行无分隔线 */
+.sodalia-row {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--sd-line);
+}
+
+.sodalia-card-title + .sodalia-row,
+.sodalia-card-title + .sodalia-plugin-list,
+.sodalia-row:first-child {
+  border-top: 0;
+}
+
+.sodalia-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sodalia-row-label {
+  color: var(--sd-fg);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.sodalia-row-hint {
+  color: var(--sd-fg-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sodalia-card > .sodalia-row-hint {
+  padding: 12px 0;
+  border-top: 1px solid var(--sd-line);
+}
+
+/* 开关：汽水的绿色 iOS 开关（开=绿底白钮） */
+.soda-folia-switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #2c2c31;
+  cursor: pointer;
+  transition: background 180ms ease;
+}
+
+.soda-folia-switch.is-on {
+  background: var(--sd-green);
+}
+
+.soda-folia-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.soda-folia-switch.is-on .soda-folia-switch-knob {
+  transform: translateX(18px);
+}
+
+.soda-folia-switch:focus-visible {
+  outline: 2px solid var(--sd-green);
+  outline-offset: 2px;
+}
+
+.soda-folia-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 分段控件：汽水那种灰底小胶囊，选中是白 12% + 白字 */
+.soda-folia-chip-row {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.soda-folia-quality-option {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sd-fg-2);
+  font: 500 12px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.soda-folia-quality-option:hover {
+  color: var(--sd-fg);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.soda-folia-quality-option.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.soda-folia-quality-option:focus-visible {
+  outline: 2px solid var(--sd-green);
+  outline-offset: 1px;
+}
+
+.soda-folia-quality-option:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 数字输入：汽水那种深色输入格 */
+.sodalia-input {
+  width: 64px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-card-2);
+  color: var(--sd-fg);
+  font: 500 12px/1 "PingFang SC", system-ui, sans-serif;
+  text-align: right;
+}
+
+.sodalia-input:focus-visible {
+  outline: 2px solid var(--sd-green);
+  outline-offset: 1px;
+}
+
+.sodalia-check {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  accent-color: var(--sd-green);
+  cursor: pointer;
+}
+
+/* 文字按钮：汽水的链接式按钮（绿色） */
+.sodalia-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--sd-radius-control);
+  background: transparent;
+  color: var(--sd-green);
+  font: 500 12px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.sodalia-btn:hover {
+  background: rgba(35, 209, 139, 0.1);
+}
+
+.sodalia-btn:focus-visible {
+  outline: 2px solid var(--sd-green);
+  outline-offset: 1px;
+}
+
+.sodalia-btn:disabled {
+  color: var(--sd-fg-3);
+  cursor: not-allowed;
+  background: none;
+}
+
+.sodalia-btn.is-danger {
+  color: #ff6b6b;
+}
+
+.sodalia-btn.is-danger:hover {
+  background: rgba(255, 107, 107, 0.1);
+}
+
+.sodalia-btn.is-confirm {
+  background: rgba(255, 107, 107, 0.16);
+  color: #ff8f8f;
+}
+
+/* 插件区：仍是卡片内的分区，只是更克制 */
+.sodalia-plugin-add {
+  padding: 12px 0 16px;
+  border: 0;
+  border-top: 1px solid var(--sd-line);
+  background: none;
+}
+
+.sodalia-prompt {
+  width: 100%;
+  height: 160px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-bg);
+  color: var(--sd-fg-2);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+  resize: vertical;
+}
+
+.sodalia-prompt:focus-visible {
+  outline: 2px solid var(--sd-green);
+  outline-offset: 1px;
+}
+
+.sodalia-file {
+  margin: 4px 0;
+  color: var(--sd-fg-2);
+  font-size: 12px;
+}
+
+.sodalia-file::file-selector-button {
+  margin-right: 8px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-card-2);
+  color: var(--sd-fg);
+  font: 500 12px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.sodalia-file::file-selector-button:hover {
+  background: #26262c;
+}
+
+.sodalia-status {
+  padding: 8px 0 12px;
+  color: var(--sd-fg-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.sodalia-status code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--sd-card-2);
+  color: var(--sd-fg);
+  font: 12px ui-monospace, Consolas, monospace;
+}
+
+.sodalia-legal {
+  padding: 12px 0 16px;
+  color: var(--sd-fg-3);
+  font-size: 12px;
+  line-height: 1.7;
+  border-top: 1px solid var(--sd-line);
+}
+
+.sodalia-link {
+  color: var(--sd-green);
+  text-decoration: none;
+}
+
+.sodalia-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 浏览器自带面沿用汽水的深灰 */
+.sodalia-page ::selection {
+  background: rgba(35, 209, 139, 0.28);
+  color: #fff;
+}
+
+.sodalia-page ::-webkit-scrollbar {
+  width: 8px;
+}
+
+.sodalia-page ::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* 顶栏胶囊：汽水的深色圆角块（8px），不是白描边胶囊 */
+.soda-folia-engine,
+.soda-folia-close {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.78);
+  color: rgba(255, 255, 255, 0.86);
+  font: 500 12px/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.soda-folia-engine:hover,
+.soda-folia-close:hover {
+  background: rgba(32, 32, 38, 0.92);
+  color: #fff;
+}
+
+.soda-folia-engine:focus-visible,
+.soda-folia-close:focus-visible {
+  outline: 2px solid #23d18b;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sodalia-page *,
   .soda-folia-engine,
