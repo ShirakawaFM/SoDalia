@@ -91,15 +91,33 @@
   // ------------------------------------------------------------------------------------
   // 2. 只留舞台
   // ------------------------------------------------------------------------------------
-  // 只藏掉"它不是播放器"的部分：桌面窗口标题栏、启动动画、使用引导。
-  // 其余 UI（FX 面板、预设网格、歌词布局、可视化设置）**全部保留** —— 那些就是
-  // Mineradio 的可视化功能入口，藏掉就等于把功能阉了。
+  // 只要它的**可视化模块**：像 Folia 一样，一页干净的舞台。
+  // 隐藏 Mineradio 自己的仪表盘、资料库、播放条、面板、标题栏……只留 WebGL 画布，
+  // 再用它自己的 setImmersiveMode(true) 进入沉浸态（镜头 / 粒子 / 3D 歌词都在这一态）。
+  var settingStyles = document.createElement('style');
+  settingStyles.textContent = [
+    '.sodalia-mr-settings { position: fixed; left: 12px; top: 12px; z-index: 2147483600; font: 13px/1.4 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }',
+    '.sodalia-mr-pill { padding: 6px 12px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; opacity: .68; }',
+    '.sodalia-mr-pill:hover { opacity: 1; border-color: rgba(247,201,24,.6); }',
+    '.sodalia-mr-panel { display: none; margin-top: 8px; width: 320px; padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: rgba(10,12,16,.94); color: rgba(255,255,255,.88); }',
+    '.sodalia-mr-panel.is-open { display: block; }',
+    '.sodalia-mr-title { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: rgba(247,201,24,.85); margin: 2px 0 8px; }',
+    '.sodalia-mr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }',
+    '.sodalia-mr-item { padding: 6px 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.82); font-size: 12px; text-align: left; cursor: pointer; }',
+    '.sodalia-mr-item:hover { background: rgba(255,255,255,.1); }',
+    '.sodalia-mr-item.is-active { border-color: rgba(247,201,24,.75); background: rgba(247,201,24,.16); color: #fff; }',
+    '.sodalia-mr-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }',
+    '.sodalia-mr-range { width: 170px; accent-color: #f7c918; }',
+  ].join('\n');
+  (document.head || document.documentElement).appendChild(settingStyles);
+
   var style = document.createElement('style');
   style.textContent = [
-    'html, body { background: #05070a !important; }',
-    '#desktop-titlebar, #startup-splash, #splash-canvas, #visual-guide-canvas, #idle-guide-canvas { display: none !important; }',
-    // 汽水自己已经有一层播放控制；它的底部播放条/左侧资料库在这里没有意义，收起来但不影响可视化面板
-    '#playback-dock, #player-dock, #library-sidebar, #soda-conflict-bar { display: none !important; }',
+    'html, body { background: #05070a !important; overflow: hidden !important; }',
+    'body > * { visibility: hidden !important; }',
+    'body > .sodalia-mr-settings { visibility: visible !important; }',
+    '#canvas-container { visibility: visible !important; position: fixed !important; inset: 0 !important; }',
+    '#canvas-container canvas { visibility: visible !important; }',
   ].join('\n');
   (document.head || document.documentElement).appendChild(style);
 
@@ -263,6 +281,9 @@
       root.playing = Boolean(state.isPlaying);
       if (state.isPlaying) root.time = Number(state.progressSeconds) || root.time;
       applyLyrics(state);
+    } else if (message.type === 'key') {
+      if (message.key === 'F7') cyclePreset(-1);
+      else if (message.key === 'F8') cyclePreset(1);
     } else if (message.type === 'frame') {
       root.time = Number(message.time) || 0;
       root.bands = {
@@ -291,6 +312,116 @@
     requestAnimationFrame(tickPerf);
   }
 
+  // 13 套视觉预设（presetMeta 顺序）：F7 / F8 循环，和 Folia 那边"上下一个样式"的手感一致。
+  var PRESET_COUNT = 13;
+  function cyclePreset(delta) {
+    try {
+      var current = (typeof fx !== 'undefined' && fx && typeof fx.preset === 'number') ? fx.preset : 5;
+      var next = ((current + delta) % PRESET_COUNT + PRESET_COUNT) % PRESET_COUNT;
+      if (typeof setPreset !== 'function') { diag('setPreset missing'); return; }
+      setPreset(next);
+      var name = (typeof presetMeta !== 'undefined' && presetMeta[next] && presetMeta[next].name) || String(next);
+      diag('预设 ' + (next + 1) + '/' + PRESET_COUNT + ' · ' + name);
+    } catch (error) {
+      diag('preset switch failed: ' + (error && error.message));
+    }
+  }
+
+  // ------------------------------------------------------------------------------------
+  // 设置面板：和 Folia 顶栏那颗「设置」同一套语言，切的是 Mineradio 自己的预设与强度
+  // ------------------------------------------------------------------------------------
+  function buildSettingsUi() {
+    if (document.querySelector('.sodalia-mr-settings')) return;
+
+    var host = document.createElement('div');
+    host.className = 'sodalia-mr-settings';
+
+    var pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'sodalia-mr-pill';
+    pill.textContent = '设置';
+
+    var panel = document.createElement('div');
+    panel.className = 'sodalia-mr-panel';
+
+    host.appendChild(pill);
+    host.appendChild(panel);
+    document.body.appendChild(host);
+
+    pill.addEventListener('click', function (event) {
+      event.stopPropagation();
+      panel.classList.toggle('is-open');
+    });
+
+    function render() {
+      var meta = (typeof presetMeta !== 'undefined' && presetMeta) || [];
+      var current = (typeof fx !== 'undefined' && fx && typeof fx.preset === 'number') ? fx.preset : -1;
+      panel.textContent = '';
+
+      var title = document.createElement('div');
+      title.className = 'sodalia-mr-title';
+      title.textContent = '视觉预设 · ' + meta.length + ' 套（F7/F8 也可切换）';
+      panel.appendChild(title);
+
+      var grid = document.createElement('div');
+      grid.className = 'sodalia-mr-grid';
+      meta.forEach(function (entry, index) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sodalia-mr-item' + (index === current ? ' is-active' : '');
+        button.textContent = (index + 1) + '. ' + entry.name;
+        button.title = entry.desc || '';
+        button.addEventListener('click', function () {
+          if (typeof setPreset === 'function') setPreset(index);
+          render();
+        });
+        grid.appendChild(button);
+      });
+      panel.appendChild(grid);
+
+      var row = document.createElement('div');
+      row.className = 'sodalia-mr-row';
+      var label = document.createElement('span');
+      label.textContent = '强度';
+      var range = document.createElement('input');
+      range.type = 'range';
+      range.min = '0.2';
+      range.max = '1.8';
+      range.step = '0.05';
+      range.className = 'sodalia-mr-range';
+      range.value = (typeof fx !== 'undefined' && fx && typeof fx.intensity === 'number') ? fx.intensity : 1;
+      range.addEventListener('input', function () {
+        if (typeof fx !== 'undefined' && fx) fx.intensity = Number(range.value);
+        if (typeof syncFxUniforms === 'function') syncFxUniforms();
+      });
+      row.appendChild(label);
+      row.appendChild(range);
+      panel.appendChild(row);
+    }
+
+    render();
+    setInterval(function () {
+      if (panel.classList.contains('is-open')) render();
+    }, 1500);
+  }
+
+  var immersiveTries = 0;
+
+  function enterImmersive() {
+    try {
+      if (typeof setImmersiveMode === 'function') {
+        setImmersiveMode(true);
+        if (window.immersiveMode) {
+          diag('immersive: on');
+          return true;
+        }
+      }
+    } catch (error) {
+      diag('immersive failed: ' + (error && error.message));
+    }
+    return false;
+  }
+
   function announce() {
     root.ready = true;
     var canvas = document.querySelector('#canvas-container canvas');
@@ -299,6 +430,17 @@
       + ' analyser=' + (window.analyser ? 'ok' : 'none'));
     parentWindow.postMessage({ type: 'ready' }, '*');
     requestAnimationFrame(tickPerf);
+
+    // 设置面板：Folia 那颗「设置」的等价物，切 Mineradio 自己的预设
+    setTimeout(function () {
+      try { buildSettingsUi(); } catch (error) { diag('settings ui failed: ' + (error && error.message)); }
+    }, 800);
+
+    // 反复尝试进入沉浸态（最多 20 次 / 40 秒）
+    var immersiveTimer = setInterval(function () {
+      immersiveTries += 1;
+      if (enterImmersive() || immersiveTries > 20) clearInterval(immersiveTimer);
+    }, 2000);
   }
 
   if (document.readyState === 'complete') {
