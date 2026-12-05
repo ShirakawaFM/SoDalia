@@ -28,6 +28,40 @@ interface ModePickerProps {
   compact?: boolean;
 }
 
+/**
+ * 面板兜底：某个样式的调参组件如果抛错，就在原位显示「样式名 + 错误」，
+ * 而不是给一个看起来能用、实际点了没反应的空面板。
+ */
+class PanelErrorBoundary extends React.Component<
+  { mode: string; children: React.ReactNode },
+  { error: string | null }
+> {
+  constructor(props: { mode: string; children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error: String((error as Error)?.message || error) };
+  }
+
+  componentDidUpdate(prev: { mode: string }) {
+    if (prev.mode !== this.props.mode && this.state.error) this.setState({ error: null });
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="soda-folia-panel-error">
+          <strong>{this.props.mode} 的调参面板加载失败</strong>
+          <span>{this.state.error}</span>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -61,7 +95,21 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
     if (!settingsEntry?.renderSettingsPanel) return null;
     // The tuning's own declaration says where it is stored and which action saves a patch.
     const adapter = getVisualizerTuning(settingsEntry.mode);
-    const setterKey = adapter?.settingsSetterKey;
+    // 三级兜底：声明里的 setter → handleSet<Mode>Tuning → handleSetVisualizerTuning(mode, patch)。
+    // 这样即便某个样式没声明好 setterKey，面板也不会变成"点了没反应"。
+    const resolveSetter = (): ((p: object) => void) | undefined => {
+      const state = useVisualizerSettingsStore.getState() as unknown as Record<string, unknown>;
+      const declared = adapter?.settingsSetterKey ? state[adapter.settingsSetterKey] : undefined;
+      if (typeof declared === 'function') return declared as (p: object) => void;
+      const mode = settingsEntry.mode;
+      const guess = 'handleSet' + mode.charAt(0).toUpperCase() + mode.slice(1) + 'Tuning';
+      if (typeof state[guess] === 'function') return state[guess] as (p: object) => void;
+      const generic = state.handleSetVisualizerTuning;
+      if (typeof generic === 'function') {
+        return (patch: object) => (generic as (m: string, p: object) => void)(mode, patch);
+      }
+      return undefined;
+    };
     return {
       t,
       isDaylight,
@@ -70,10 +118,18 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
       rangeInputClass: 'soda-folia-range',
       tuning: (tunings as unknown as Record<string, Record<string, unknown>>)[settingsEntry.mode] ?? {},
       onTuningChange: (patch: Record<string, unknown>) => {
-        // 每次都从 store 现取 setter：store 的 action 是稳定的，但这么写避免闭包拿到旧引用。
-        const state = useVisualizerSettingsStore.getState() as unknown as Record<string, unknown>;
-        const setter = setterKey ? (state[setterKey] as ((p: object) => void) | undefined) : undefined;
+        const setter = resolveSetter();
         if (typeof setter === 'function') setter(patch);
+        // 保存反馈：面板轻轻亮一下，让"改了"这件事可见。
+        if (typeof document !== 'undefined') {
+          const body = document.querySelector('.soda-folia-settings-body');
+          if (body) {
+            body.classList.remove('is-saved');
+            void (body as HTMLElement).offsetWidth;
+            body.classList.add('is-saved');
+            window.setTimeout(() => body.classList.remove('is-saved'), 420);
+          }
+        }
       },
       settings: useVisualizerSettingsStore.getState() as never,
     };
@@ -165,7 +221,9 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
                 } as React.CSSProperties}
               >
                 <SettingsKitThemeContext.Provider value={{ isDaylight, theme }}>
-                  {settingsEntry.renderSettingsPanel(panelProps)}
+                  <PanelErrorBoundary mode={settingsEntry.mode}>
+                    {settingsEntry.renderSettingsPanel(panelProps)}
+                  </PanelErrorBoundary>
                 </SettingsKitThemeContext.Provider>
               </div>
             </div>

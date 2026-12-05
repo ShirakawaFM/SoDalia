@@ -539,3 +539,82 @@ body {
     animation: none;
   }
 }
+
+/* 追加：调参面板的入场动效、保存反馈与控件手感。位置在 styles.css 末尾。 */
+
+@keyframes sodaPanelIn {
+  from { opacity: 0; transform: translateY(-8px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sodaPanelRowIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.soda-folia-settings {
+  animation: sodaPanelIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: top center;
+}
+
+.soda-folia-settings-body > * {
+  animation: sodaPanelRowIn 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.soda-folia-settings-body > *:nth-child(1) { animation-delay: 30ms; }
+.soda-folia-settings-body > *:nth-child(2) { animation-delay: 60ms; }
+.soda-folia-settings-body > *:nth-child(3) { animation-delay: 90ms; }
+.soda-folia-settings-body > *:nth-child(4) { animation-delay: 120ms; }
+.soda-folia-settings-body > *:nth-child(5) { animation-delay: 150ms; }
+.soda-folia-settings-body > *:nth-child(6) { animation-delay: 180ms; }
+.soda-folia-settings-body > *:nth-child(7) { animation-delay: 210ms; }
+.soda-folia-settings-body > *:nth-child(n + 8) { animation-delay: 240ms; }
+
+.soda-folia-settings-body.is-saved {
+  transition: box-shadow 160ms ease;
+  box-shadow: 0 0 0 2px rgba(247, 201, 24, 0.55), 0 0 24px rgba(247, 201, 24, 0.18);
+  border-radius: 10px;
+}
+
+.soda-folia-settings-body button,
+.soda-folia-settings-body [role='button'],
+.soda-folia-settings-body [role='switch'] {
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease, color 120ms ease;
+}
+
+.soda-folia-settings-body button:active,
+.soda-folia-settings-body [role='button']:active,
+.soda-folia-settings-body [role='switch']:active {
+  transform: scale(0.97);
+}
+
+.soda-folia-settings-body input[type='range']::-webkit-slider-thumb {
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.soda-folia-settings-body input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+.soda-folia-panel-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(255, 90, 90, 0.12);
+  color: #ffb3b3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.soda-folia-panel-error strong {
+  color: #ff8f8f;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soda-folia-settings,
+  .soda-folia-settings-body > * {
+    animation: none;
+  }
+}
