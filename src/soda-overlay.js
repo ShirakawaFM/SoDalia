@@ -713,6 +713,479 @@
   cursor: pointer;
 }
 
+/* --- SoDalia design pass v1.5（按 pbakaus/impeccable 的 Operate 模式与 craft floor 重做） ------
+   要点：
+   · 固定字号阶 11/12/13/15/17（不用 clamp，产品界面不流体排版），字距 -0.01em ~ -0.02em
+   · 对比度：正文 / 次要文字在 #12151a 上都 ≥ 4.5:1；提示文字不再用 0.42 的灰色
+   · 单一 elevation：卡片只有 1px 边，不加阴影（"border 或 shadow，二选一"）
+   · 圆角：卡片 12px，控件 8px，胶囊只给小控件
+   · 每个可交互控件都有 hover / focus-visible / active / disabled
+   · 浏览器自带面（选区、滚动条、焦点环）也用同一套色
+   · 无嵌套卡片：插件安装区是卡片内的分区（分隔线），不再是卡片里的卡片
+   · 无玻璃/模糊装饰、无渐变文字、无单边色条
+------------------------------------------------------------------------------------------ */
+
+.sodalia-page {
+  --sd-bg: #0b0d10;
+  --sd-surface: #12151a;
+  --sd-surface-2: #171b21;
+  --sd-line: rgba(255, 255, 255, 0.09);
+  --sd-line-strong: rgba(255, 255, 255, 0.16);
+  --sd-fg: rgba(255, 255, 255, 0.94);
+  --sd-fg-2: rgba(255, 255, 255, 0.72);
+  --sd-fg-3: rgba(255, 255, 255, 0.56);
+  --sd-accent: #f7c918;
+  --sd-accent-ink: #1a1400;
+  --sd-radius-card: 12px;
+  --sd-radius-control: 8px;
+  --sd-row-h: 44px;
+  --sd-1: 4px;
+  --sd-2: 8px;
+  --sd-3: 12px;
+  --sd-4: 16px;
+  --sd-5: 24px;
+
+  margin: 0 0 var(--sd-5);
+  font: 13px/1.55 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  color: var(--sd-fg);
+  letter-spacing: -0.01em;
+}
+
+/* 顶部标识：一条安静的标题行，不是渐变横幅 */
+.sodalia-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-3);
+  padding: var(--sd-3) 0 var(--sd-4);
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--sd-line);
+  border-radius: 0;
+  background: none;
+}
+
+.sodalia-badge {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-accent);
+  color: var(--sd-accent-ink);
+  font: 700 12px/1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mag-text {
+  font: 700 15px/1.2 system-ui, sans-serif;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--sd-fg);
+}
+
+.sodalia-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--sd-2);
+}
+
+/* 分组：标题在上、内容在下，标题上方留白多于下方 */
+.sodalia-card {
+  margin: 0;
+  padding: 0 var(--sd-4);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-card);
+  background: var(--sd-surface);
+}
+
+.sodalia-card + .sodalia-card {
+  margin-top: var(--sd-4);
+}
+
+.sodalia-card-title {
+  padding: var(--sd-4) 0 var(--sd-1);
+  font: 600 12px/1.4 system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--sd-fg-2);
+  text-transform: none;
+}
+
+.sodalia-card-title + .sodalia-row,
+.sodalia-card-title + .sodalia-plugin-list,
+.sodalia-card-title + .sodalia-row-hint {
+  border-top: 0;
+}
+
+.sodalia-row {
+  min-height: var(--sd-row-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-4);
+  padding: var(--sd-2) 0;
+  border: 0;
+  border-top: 1px solid var(--sd-line);
+}
+
+.sodalia-card-title + .sodalia-row {
+  border-top: 0;
+}
+
+.sodalia-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sodalia-row-label {
+  color: var(--sd-fg);
+  font-size: 13px;
+}
+
+.sodalia-row-hint {
+  color: var(--sd-fg-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sodalia-card > .sodalia-row-hint {
+  padding: var(--sd-3) 0;
+  border-top: 1px solid var(--sd-line);
+}
+
+/* 分段控件：选中态用强调色描边 + 弱底，不用渐变 */
+.soda-folia-chip-row {
+  display: inline-flex;
+  gap: var(--sd-1);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.soda-folia-quality-option {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-surface-2);
+  color: var(--sd-fg-2);
+  font: 500 12px/1 system-ui, sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.soda-folia-quality-option:hover {
+  color: var(--sd-fg);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.soda-folia-quality-option:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 1px;
+}
+
+.soda-folia-quality-option.is-active {
+  border-color: var(--sd-accent);
+  background: rgba(247, 201, 24, 0.14);
+  color: #fff;
+}
+
+.soda-folia-quality-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 开关：28×16，命中区 44×28 */
+.soda-folia-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: 999px;
+  background: var(--sd-surface-2);
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.soda-folia-switch::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+
+.soda-folia-switch.is-on {
+  border-color: var(--sd-accent);
+  background: rgba(247, 201, 24, 0.28);
+}
+
+.soda-folia-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--sd-fg-2);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.soda-folia-switch.is-on .soda-folia-switch-knob {
+  transform: translateX(14px);
+  background: var(--sd-accent);
+}
+
+.soda-folia-switch:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 2px;
+}
+
+.sodalia-input {
+  width: 72px;
+  height: 28px;
+  padding: 0 var(--sd-2);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-surface-2);
+  color: var(--sd-fg);
+  font: 500 12px/1 system-ui, sans-serif;
+  font-size: 12px;
+  text-align: right;
+}
+
+.sodalia-input:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 1px;
+}
+
+.sodalia-check {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  accent-color: var(--sd-accent);
+  cursor: pointer;
+}
+
+.sodalia-check:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 2px;
+}
+
+/* 按钮：主/危险两种，形状一致，状态齐全 */
+.sodalia-btn {
+  min-height: 28px;
+  padding: 0 var(--sd-3);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-surface-2);
+  color: var(--sd-fg);
+  font: 500 12px/1 system-ui, sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.sodalia-btn:hover {
+  background: #1e232b;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.sodalia-btn:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 1px;
+}
+
+.sodalia-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sodalia-btn.is-danger {
+  border-color: rgba(255, 116, 116, 0.42);
+  color: #ff9b9b;
+}
+
+.sodalia-btn.is-danger:hover {
+  background: rgba(255, 116, 116, 0.14);
+  border-color: rgba(255, 116, 116, 0.6);
+}
+
+.sodalia-btn.is-confirm {
+  border-color: #ff7474;
+  background: rgba(255, 116, 116, 0.22);
+  color: #fff;
+}
+
+/* 插件区：卡片内的分区，不是卡片里的卡片 */
+.sodalia-plugin-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sodalia-plugin-add {
+  padding: var(--sd-3) 0 var(--sd-4);
+  border: 0;
+  border-top: 1px solid var(--sd-line);
+  border-radius: 0;
+  background: none;
+}
+
+.sodalia-prompt {
+  width: 100%;
+  height: 168px;
+  margin: var(--sd-2) 0 var(--sd-2);
+  padding: var(--sd-3);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-bg);
+  color: var(--sd-fg-2);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.sodalia-prompt:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 1px;
+}
+
+.sodalia-file {
+  margin: var(--sd-1) 0;
+  color: var(--sd-fg-2);
+  font-size: 12px;
+}
+
+.sodalia-file::file-selector-button {
+  margin-right: var(--sd-2);
+  min-height: 28px;
+  padding: 0 var(--sd-3);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-control);
+  background: var(--sd-surface-2);
+  color: var(--sd-fg);
+  font: 500 12px/1 system-ui, sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.sodalia-file::file-selector-button:hover {
+  background: #1e232b;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.sodalia-status {
+  padding: var(--sd-2) 0 var(--sd-3);
+  color: var(--sd-fg-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.sodalia-status code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--sd-surface-2);
+  color: var(--sd-fg);
+  font: 12px ui-monospace, Consolas, monospace;
+}
+
+.sodalia-legal {
+  padding: var(--sd-3) 0 var(--sd-4);
+  color: var(--sd-fg-3);
+  font-size: 12px;
+  line-height: 1.7;
+  border-top: 1px solid var(--sd-line);
+}
+
+.sodalia-link {
+  color: var(--sd-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(247, 201, 24, 0.45);
+}
+
+.sodalia-link:hover {
+  text-decoration-color: var(--sd-accent);
+}
+
+.sodalia-link:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 2px;
+}
+
+/* 浏览器自带面：选区、滚动条、光标都用同一套色 */
+.sodalia-page ::selection,
+.sodalia-prompt::selection {
+  background: rgba(247, 201, 24, 0.28);
+  color: #fff;
+}
+
+.sodalia-page ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.sodalia-page ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.sodalia-page ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.34);
+}
+
+.sodalia-prompt {
+  caret-color: var(--sd-accent);
+}
+
+/* 顶栏胶囊：统一 30px 高、同一套字与状态（父页与宿主页共用这套语言） */
+.soda-folia-engine,
+.soda-folia-close {
+  height: 30px;
+  padding: 0 var(--sd-3);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(11, 13, 16, 0.82);
+  color: rgba(255, 255, 255, 0.92);
+  font: 500 12px/1 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  opacity: 1;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.soda-folia-engine:hover,
+.soda-folia-close:hover {
+  border-color: rgba(247, 201, 24, 0.55);
+  background: rgba(11, 13, 16, 0.94);
+  color: #fff;
+}
+
+.soda-folia-engine:focus-visible,
+.soda-folia-close:focus-visible {
+  outline: 2px solid #f7c918;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sodalia-page *,
+  .soda-folia-engine,
+  .soda-folia-close {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
 .sodalia-legal {
   padding: 10px 0 12px;
   font-size: 11px;
@@ -2251,15 +2724,15 @@
     const addHint = document.createElement('span');
     addHint.className = 'sodalia-row-hint';
     addHint.textContent = '插件在本页面内运行，只装你信得过的代码。';
+    const panel = document.createElement('div');
+    panel.className = 'sodalia-plugin-add';
+    panel.hidden = true;
+
     const addButton = sodaliaButton('+ 添加插件', '', () => {
       panel.hidden = !panel.hidden;
     });
-    panel.hidden = true;
     addBar.append(addHint, addButton);
     card.appendChild(addBar);
-
-    const panel = document.createElement('div');
-    panel.className = 'sodalia-plugin-add';
 
     const promptTitle = document.createElement('div');
     promptTitle.className = 'sodalia-card-title';
@@ -2474,6 +2947,14 @@
   }
 
   function mountSodaliaSettings() {
+    try {
+      mountSodaliaSettingsInner();
+    } catch (error) {
+      log('settings mount failed', String(error && error.message));
+    }
+  }
+
+  function mountSodaliaSettingsInner() {
     const nav = document.querySelector('.setting .nav');
     const menu = document.querySelector('.setting .menu');
     if (!nav || !menu) return;
