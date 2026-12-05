@@ -245,6 +245,11 @@
       });
 
       window.lyricsLines = lines;
+      // 让它的歌词舞台立刻按当前时间重排一次，而不是等下一轮内部 tick
+      try {
+        if (typeof window.tickLyricsParticles === 'function') window.tickLyricsParticles();
+        if (typeof window.refreshStageLyricLayout === 'function') window.refreshStageLyricLayout();
+      } catch (error) { /* 模块还没就绪 */ }
       root.lyricKey = content;
       root.lyricOk = true;
       diag('lyrics: ' + lines.length + ' lines (' + (isYrc ? 'yrc' : 'lrc') + ')');
@@ -524,9 +529,11 @@
     }
 
     render();
-    setInterval(function () {
+    // 不再每 1.5s 整块重建面板：那样按钮会被反复销毁重建，看起来一直在"跳"。
+    // 只在面板被打开时同步一次选中态（改预设后由各自的点击处理刷新）。
+    pill.addEventListener('click', function () {
       if (panel.classList.contains('is-open')) render();
-    }, 1500);
+    });
   }
 
   var immersiveTries = 0;
@@ -566,6 +573,14 @@
       if (enterImmersive() || immersiveTries > 20) clearInterval(immersiveTimer);
     }, 2000);
   }
+
+  // 尽早要一次完整状态：Mineradio 的歌词依赖 state，等父页下一次 1s 轮询会让字幕明显慢一拍。
+  function requestStateEarly() {
+    try { parentWindow.postMessage({ type: 'requestState' }, '*'); } catch (error) { /* 父页不在 */ }
+  }
+  requestStateEarly();
+  setTimeout(requestStateEarly, 300);
+  setTimeout(requestStateEarly, 1200);
 
   if (document.readyState === 'complete') {
     setTimeout(announce, 1200);

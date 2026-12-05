@@ -1164,8 +1164,7 @@
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
 }
 
-.soda-folia-overlay.is-immersive .soda-folia-close,
-.soda-folia-overlay.is-immersive .soda-folia-engine {
+.soda-folia-overlay.is-immersive .soda-folia-close {
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
@@ -1598,8 +1597,7 @@
   transition: background 160ms ease, color 160ms ease;
 }
 
-.soda-folia-overlay.is-immersive .soda-folia-close,
-.soda-folia-overlay.is-immersive .soda-folia-engine {
+.soda-folia-overlay.is-immersive .soda-folia-close {
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
@@ -2013,8 +2011,7 @@
   transition: background 0.2s, color 0.2s;
 }
 
-.soda-folia-overlay.is-immersive .soda-folia-close,
-.soda-folia-overlay.is-immersive .soda-folia-engine {
+.soda-folia-overlay.is-immersive .soda-folia-close {
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
@@ -3018,6 +3015,10 @@
           diag.readyReceived = true;
           diag.readyMs = Math.round(performance.now() - (diag.openedAt || diag.createdAt));
           log('visualizer ready', `${diag.readyMs}ms`);
+          // 引擎页面刚就绪：立刻补一份状态，别让字幕等下一次轮询
+          if (this.lastStateMessage) this.post(this.lastStateMessage);
+        } else if (message.type === 'requestState') {
+          if (this.lastStateMessage) this.post(this.lastStateMessage);
         } else if (message.type === 'seek') {
           this.transport.invoke('player', 'seekSeconds', [message.time]).catch(() => {});
         } else if (message.type === 'toggle') {
@@ -3369,7 +3370,7 @@
 
     post(message) {
       // 记下最近的播放状态：沉浸态播放条上的"播放/暂停"要按它决定 resume 还是 suspend。
-      if (message && message.type === 'state') this.lastState = message.state;
+      if (message && message.type === 'state') { this.lastState = message.state; this.lastStateMessage = message; }
       try {
         this.iframe.contentWindow.postMessage(message, '*');
       } catch (error) {
