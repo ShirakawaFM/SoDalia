@@ -31,6 +31,7 @@ import { findActiveLineIndex, parseSodaLyrics } from './bridge/sodaPlayback';
 import { isGlowBlurQuantized } from '../folia/src/utils/glowBlurQuantize';
 import type { BridgeState, ParentToIframe } from './bridge/protocol';
 import { themeFromCover } from './bridge/theme';
+import { publishTheme } from './sharedTheme';
 
 const postToParent = (message: unknown) => {
   try {
@@ -218,7 +219,11 @@ export const VisualizerHost: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     themeFromCover(coverUrl, isDaylight).then((next) => {
-      if (!cancelled) setTheme(next);
+      if (!cancelled) {
+        setTheme(next);
+        // 顶栏的调参面板也要用同一份主题（它们会解构 theme.primaryColor）。
+        publishTheme(next);
+      }
     });
     return () => {
       cancelled = true;

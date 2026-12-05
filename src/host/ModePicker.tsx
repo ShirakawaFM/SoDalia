@@ -18,6 +18,7 @@ import { getVisualizerTuning } from '../folia/src/components/visualizer/tuningRe
 import { useVisualizerTunings } from '../folia/src/components/visualizer/useVisualizerTunings';
 import { settingsTokens, SettingsKitThemeContext } from '../folia/src/components/modal/settings/kit/kitTheme';
 import { kitMotionTokens, useKitReducedMotion } from '../folia/src/components/modal/settings/kit/motion';
+import { useSharedTheme } from './sharedTheme';
 import { LYRIC_RENDER_SCALES } from '../folia/src/utils/lyricRenderQuality';
 import { useVisualizerSettingsStore } from '../folia/src/stores/useVisualizerSettingsStore';
 import { useThemeSettingsStore } from '../folia/src/stores/useThemeSettingsStore';
@@ -77,7 +78,8 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
   // one control that actually buys frame rate back on a weak GPU or a big window.
   const renderQuality = useVisualizerSettingsStore((state) => state.lyricRenderQuality);
   const setRenderQuality = useVisualizerSettingsStore((state) => state.handleSetLyricRenderQuality);
-  const theme = useThemeSettingsStore((state) => state.theme);
+  // 主题由 VisualizerHost 从封面算出后广播；这里拿共享值，拿不到就是完整兜底（面板会解构 theme.primaryColor）。
+  const theme = useSharedTheme();
   const isDaylight = useThemeSettingsStore((state) => state.isDaylight);
   // 订阅式取 tuning：面板改完立刻拿到新值，渲染器也用同一份（VisualizerHost 里同一个 hook）。
   const tunings = useVisualizerTunings();
