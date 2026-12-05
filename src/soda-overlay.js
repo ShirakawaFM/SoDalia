@@ -4117,9 +4117,9 @@
       if (cached) return cached.plugins;
     }
     const errors = [];
-    for (const base of [marketBase(), marketMirror()]) {
+    for (const base of [marketMirror(), marketBase()]) {
       try {
-        const text = await fetchText(base + 'index.json');
+        const text = await fetchText(base + 'index.json' + (force ? '?t=' + Date.now() : ''));
         const parsed = JSON.parse(text);
         const list = Array.isArray(parsed.plugins) ? parsed.plugins : [];
         writeMarketCache({ plugins: list });
@@ -4134,7 +4134,7 @@
   async function fetchMarketPlugin(entry) {
     const file = String(entry.file || entry.id + '.SODAadd');
     const errors = [];
-    for (const base of [marketBase(), marketMirror()]) {
+    for (const base of [marketMirror(), marketBase()]) {
       try {
         const text = await fetchText(base + encodeURIComponent(file));
         const parsed = JSON.parse(text);
