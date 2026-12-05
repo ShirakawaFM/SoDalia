@@ -26,7 +26,12 @@
   window.__sodaFoliaOverlay = true;
 
   const CONFIG = {
-    visualizerUrl: 'soda-folia-visualizer/host/index.html',
+    // Two engines, one protocol. 'folia' is the lyric visualizer (18 Folia styles);
+    // 'mineradio' is the cinematic stage (camera / particle sea / lyric stage).
+    engines: {
+      folia: 'soda-folia-visualizer/host/index.html',
+      mineradio: 'soda-skins/mineradio-port/site/index.html',
+    },
     lift: 10,
     rippleDuration: 0.62,
     rippleSize: 20,
@@ -56,7 +61,7 @@
 
   const SODALIA = {
     name: 'SoDalia',
-    version: '1.0.0',
+    version: '1.5.0',
     author: 'SHIRAKAWAFM',
     tagline: '汽水音乐 × Folia 可视化集成',
     repo: 'https://github.com/ShirakawaFM/SoDalia',
@@ -101,6 +106,36 @@
 
   let settings = loadSettings();
   const armTimeoutMs = () => Math.min(8000, Math.max(800, Number(settings.armMs) || 3000));
+
+  // 当前引擎：Folia（歌词可视化）或 Mineradio（电影镜头舞台）。两个页面共用同一套消息协议。
+  const ENGINE_KEY = 'sodalia_engine';
+  const ENGINE_NAMES = ['folia', 'mineradio'];
+
+  function currentEngine() {
+    try {
+      // Mineradio 还在移植中：把测试期间记住的引擎清一次，保证默认落在可用的 Folia 上。
+      if (localStorage.getItem('sodalia_engine_reset_v1') !== '1') {
+        localStorage.setItem('sodalia_engine_reset_v1', '1');
+        localStorage.setItem(ENGINE_KEY, 'folia');
+      }
+      const stored = localStorage.getItem(ENGINE_KEY);
+      return ENGINE_NAMES.indexOf(stored) >= 0 ? stored : 'folia';
+    } catch (error) {
+      return 'folia';
+    }
+  }
+
+  function storeEngine(name) {
+    try {
+      localStorage.setItem(ENGINE_KEY, name);
+    } catch (error) {
+      /* storage blocked: the session keeps the value */
+    }
+  }
+
+  function engineLabel(name) {
+    return name === 'mineradio' ? '引擎 · Mineradio' : '引擎 · Folia';
+  }
 
   const log = (...args) => console.log('[soda-folia]', ...args);
 
@@ -265,8 +300,37 @@
   opacity: 0.6;
   transition: opacity 160ms ease;
 }
+@keyframes sodaFadeInDownOverlay {
+  from { opacity: 0; transform: translateY(calc(var(--distance, 20px) * -1)); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.soda-folia-close,
+.soda-folia-engine {
+  animation: sodaFadeInDownOverlay var(--duration, .8s) ease-out both;
+}
 .soda-folia-close:hover {
   opacity: 1;
+}
+/* 引擎切换：Folia（歌词可视化）↔ Mineradio（电影镜头舞台）。
+   它挂在父页而不是 iframe —— 换引擎就是换 iframe 的 src。 */
+.soda-folia-engine {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 160ms ease, border-color 160ms ease;
+}
+.soda-folia-engine:hover {
+  opacity: 1;
+  border-color: rgba(247, 201, 24, 0.6);
 }
 .soda-folia-hud {
   position: fixed;
@@ -775,6 +839,7 @@
       if (this.element) return this.element;
       const element = document.createElement('div');
       element.className = 'soda-folia-overlay';
+      element.tabIndex = -1;
       // The drag-region opt-out is toggled in open()/close(), never left on: this element covers
       // the whole window even while hidden and app-region ignores pointer-events, so a permanent
       // no-drag would make Soda's title bar undraggable.
@@ -783,7 +848,7 @@
       // Not reachable by Tab: once the overlay is closed, the hidden frame must not be able to
       // hold on to the keyboard focus (that is what made Esc unreachable in the parent page).
       iframe.tabIndex = -1;
-      iframe.src = new URL(CONFIG.visualizerUrl, window.location.href).toString();
+      iframe.src = new URL(CONFIG.engines[currentEngine()], window.location.href).toString();
       diag.createdAt = performance.now();
       diag.loadFired = false;
       diag.loadCount = 0;
@@ -824,6 +889,18 @@
         if (settings.rightClickExit) this.close('close-button-contextmenu');
       });
       element.appendChild(closeButton);
+
+      const engineButton = document.createElement('button');
+      engineButton.type = 'button';
+      engineButton.className = 'soda-folia-engine';
+      engineButton.textContent = engineLabel(currentEngine());
+      engineButton.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.switchEngine(currentEngine() === 'folia' ? 'mineradio' : 'folia', engineButton);
+      });
+      element.appendChild(engineButton);
+      this.engineButton = engineButton;
       element.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -837,6 +914,9 @@
         if (event.source !== this.iframe.contentWindow) return;
         const message = event.data;
         if (!message || typeof message !== 'object') return;
+        // Any message from the frame proves it is alive: a slow-loading engine must not be
+        // reverted by the fallback timer while it is still booting.
+        if (this.engineFallbackTimer) { clearTimeout(this.engineFallbackTimer); this.engineFallbackTimer = null; }
         if (message.type === 'diag') {
           const line = String(message.line || '').slice(0, 160);
           if (line) {
@@ -865,6 +945,7 @@
           return;
         }
         if (message.type === 'ready') {
+          if (this.engineFallbackTimer) { clearTimeout(this.engineFallbackTimer); this.engineFallbackTimer = null; }
           diag.readyCount += 1;
           diag.readyReceived = true;
           diag.readyMs = Math.round(performance.now() - (diag.openedAt || diag.createdAt));
@@ -883,10 +964,38 @@
       return element;
     }
 
+    switchEngine(next, button) {
+      storeEngine(next);
+      // 目标页面不存在（比如发布包里没带 sodalia-skins）时，别把用户留在黑屏：
+      // 4 秒内没收到它的 ready 就退回 Folia。
+      if (this.engineFallbackTimer) clearTimeout(this.engineFallbackTimer);
+      if (next !== 'folia') {
+        this.engineFallbackTimer = setTimeout(() => {
+          if (currentEngine() === next && !diag.readyReceived) {
+            storeEngine('folia');
+            if (button) button.textContent = engineLabel('folia');
+            if (this.iframe) this.iframe.src = new URL(CONFIG.engines.folia, window.location.href).toString();
+            log('engine fallback to folia', next);
+          }
+        }, 15000);
+      }
+      if (button) button.textContent = engineLabel(next);
+      // 换引擎等于换页面：ready 与样式列表都要重新等。
+      diag.readyReceived = false;
+      diag.readyCount = 0;
+      diag.modeList = [];
+      if (this.iframe) {
+        this.iframe.src = new URL(CONFIG.engines[next], window.location.href).toString();
+        log('engine switched', next);
+      }
+    }
+
     open() {
       this.ensureElement();
       diag.openedAt = performance.now();
       this.element.classList.add('is-open');
+      // 键盘焦点留在父页：F6/F9/F10/Esc 都由父页处理，焦点在 iframe 里时这些键到不了。
+      try { this.element.focus({ preventScroll: true }); } catch (error) { /* 忽略 */ }
       // Only now does the overlay own the window's drag strip (see the stylesheet rule).
       this.element.style.setProperty('-webkit-app-region', 'no-drag');
       this.element.style.setProperty('app-region', 'no-drag');
@@ -1864,7 +1973,7 @@
           confirming = false;
           uninstallButton.textContent = '卸载';
           uninstallButton.classList.remove('is-confirm');
-        }, 4000);
+        }, 15000);
         return;
       }
       uninstallSodalia(status);
@@ -2020,6 +2129,12 @@
         if ((event.key === 'F7' || event.key === 'F8') && overlay && overlay.isOpen) {
           event.preventDefault();
           overlay.post({ type: 'key', key: event.key });
+          return;
+        }
+        // F6 切换引擎（Folia ⇄ Mineradio）：顶栏那颗胶囊在 iframe 上方不好点时，用它更稳。
+        if (event.key === 'F6' && overlay && overlay.isOpen) {
+          event.preventDefault();
+          overlay.switchEngine(currentEngine() === 'folia' ? 'mineradio' : 'folia', overlay.engineButton);
         }
       },
       true,

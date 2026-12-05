@@ -12,7 +12,8 @@
  * static mode, daylight, vignette, visualizer opacity.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { requestPanel, subscribePanel } from './uiPanels';
 
 import { useVisualizerSettingsStore } from '../folia/src/stores/useVisualizerSettingsStore';
 import { useThemeSettingsStore } from '../folia/src/stores/useThemeSettingsStore';
@@ -51,6 +52,9 @@ const Switch: React.FC<{ checked: boolean; onChange: (next: boolean) => void }> 
 export const SettingsPanel: React.FC = () => {
   const [open, setOpen] = useState(false);
 
+  // 与「样式选择器」互斥
+  useEffect(() => subscribePanel((panel) => setOpen(panel === 'settings')), []);
+
   const frameRate = useVisualizerSettingsStore((state) => state.visualizerFrameRate);
   const setFrameRate = useVisualizerSettingsStore((state) => state.handleSetVisualizerFrameRate);
   const quality = useVisualizerSettingsStore((state) => state.lyricRenderQuality);
@@ -71,7 +75,7 @@ export const SettingsPanel: React.FC = () => {
       <button
         type="button"
         className="soda-folia-picker-toggle"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => requestPanel(open ? null : 'settings')}
         title="Folia 设置：帧率、歌词画质、辉光量化、静态模式"
       >
         <span>设置</span>
@@ -85,7 +89,7 @@ export const SettingsPanel: React.FC = () => {
             <button
               type="button"
               className="soda-folia-settings-close"
-              onClick={() => setOpen(false)}
+              onClick={() => requestPanel(null)}
               aria-label="关闭设置"
             >
               ×

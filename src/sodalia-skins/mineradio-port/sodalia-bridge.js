@@ -97,13 +97,14 @@
   var settingStyles = document.createElement('style');
   settingStyles.textContent = [
     '.sodalia-mr-settings { position: fixed; left: 12px; top: 12px; z-index: 2147483600; font: 13px/1.4 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }',
-    '.sodalia-mr-pill { padding: 6px 12px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; opacity: .68; }',
+    '@keyframes sodaliaFadeInDown { from { opacity: 0; transform: translateY(calc(var(--distance, 20px) * -1)); } to { opacity: 1; transform: translateY(0); } }',
+    '.sodalia-mr-pill { animation: sodaliaFadeInDown var(--duration, .8s) ease-out both; padding: 6px 12px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; opacity: .68; }',
     '.sodalia-mr-pill:hover { opacity: 1; border-color: rgba(247,201,24,.6); }',
     '.sodalia-mr-panel { display: none; margin-top: 8px; width: 320px; padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: rgba(10,12,16,.94); color: rgba(255,255,255,.88); }',
-    '.sodalia-mr-panel.is-open { display: block; }',
+    '.sodalia-mr-panel.is-open { display: block; animation: sodaliaFadeInDown var(--duration, .8s) ease-out both; }',
     '.sodalia-mr-title { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: rgba(247,201,24,.85); margin: 2px 0 8px; }',
     '.sodalia-mr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }',
-    '.sodalia-mr-item { padding: 6px 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.82); font-size: 12px; text-align: left; cursor: pointer; }',
+    '.sodalia-mr-item { animation: sodaliaFadeInDown var(--duration, .8s) ease-out both; padding: 6px 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.82); font-size: 12px; text-align: left; cursor: pointer; }',
     '.sodalia-mr-item:hover { background: rgba(255,255,255,.1); }',
     '.sodalia-mr-item.is-active { border-color: rgba(247,201,24,.75); background: rgba(247,201,24,.16); color: #fff; }',
     '.sodalia-mr-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }',

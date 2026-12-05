@@ -9,7 +9,8 @@
  * entry), so the controls are exactly Folia's.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { requestPanel, subscribePanel } from './uiPanels';
 import { useTranslation } from 'react-i18next';
 
 import { VISUALIZER_REGISTRY } from '../folia/src/components/visualizer/registry';
@@ -28,6 +29,9 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
+
+  // 与「设置」面板互斥：任一时刻只允许一个下拉面板展开
+  useEffect(() => subscribePanel((panel) => setOpen(panel === 'picker')), []);
 
   const visualizerMode = useVisualizerSettingsStore((state) => state.visualizerMode);
   const setVisualizerMode = useVisualizerSettingsStore((state) => state.handleSetVisualizerMode);
@@ -76,7 +80,7 @@ export const ModePicker: React.FC<ModePickerProps> = ({ compact = false }) => {
       <button
         type="button"
         className="soda-folia-picker-toggle"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => requestPanel(open ? null : 'picker')}
         title="歌词动画样式"
       >
         <span className="soda-folia-picker-label">{label}</span>

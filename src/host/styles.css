@@ -498,3 +498,36 @@ body {
   transform: translateX(18px);
   background: #f7c918;
 }
+/* --- 入场动效：所有 UI 按键统一 fade-in-down ----------------------------------------------
+   面板一打开，按钮自上而下依次落位；--duration / --distance 可按控件覆盖，
+   多按钮的容器用 --stagger 做错峰（nth-child 里乘一下）。 */
+@keyframes sodaFadeInDown {
+  from { opacity: 0; transform: translateY(calc(var(--distance, 20px) * -1)); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.soda-folia-back,
+.soda-folia-picker-toggle,
+.soda-folia-settings-entry > .soda-folia-picker-toggle,
+.soda-folia-mode,
+.soda-folia-quality-option,
+.soda-folia-switch,
+.soda-folia-picker-panel,
+.soda-folia-settings-panel {
+  animation: sodaFadeInDown var(--duration, 0.8s) ease-out both;
+}
+
+/* 面板内的选项按序号错峰，看起来是"落下来"而不是"一起出现" */
+.soda-folia-picker-grid .soda-folia-mode:nth-child(1), .soda-folia-quality-option:nth-child(1) { animation-delay: calc(var(--stagger, 40ms) * 0); }
+.soda-folia-picker-grid .soda-folia-mode:nth-child(2), .soda-folia-quality-option:nth-child(2) { animation-delay: calc(var(--stagger, 40ms) * 1); }
+.soda-folia-picker-grid .soda-folia-mode:nth-child(3), .soda-folia-quality-option:nth-child(3) { animation-delay: calc(var(--stagger, 40ms) * 2); }
+.soda-folia-picker-grid .soda-folia-mode:nth-child(4), .soda-folia-quality-option:nth-child(4) { animation-delay: calc(var(--stagger, 40ms) * 3); }
+.soda-folia-picker-grid .soda-folia-mode:nth-child(5), .soda-folia-quality-option:nth-child(5) { animation-delay: calc(var(--stagger, 40ms) * 4); }
+.soda-folia-picker-grid .soda-folia-mode:nth-child(6), .soda-folia-quality-option:nth-child(6) { animation-delay: calc(var(--stagger, 40ms) * 5); }
+
+@media (prefers-reduced-motion: reduce) {
+  .soda-folia-back, .soda-folia-picker-toggle, .soda-folia-mode,
+  .soda-folia-quality-option, .soda-folia-switch, .soda-folia-picker-panel, .soda-folia-settings-panel {
+    animation: none;
+  }
+}
