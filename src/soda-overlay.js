@@ -2069,6 +2069,370 @@
   line-height: 1.5;
 }
 
+
+/* --- 插件页：照 DSH 插件市场那页的骨架（标题 / 标签页 / 搜索 / 分类 / 双列卡片） ------------
+   配色沿用汽水深色：底 rgba(24,24,28,.98)、卡片白 4%、描边白 9%。
+------------------------------------------------------------------------------------------ */
+
+.sodalia-market {
+  display: grid;
+  place-items: center;
+}
+
+.sodalia-market-shell {
+  width: min(880px, calc(100vw - 48px));
+  height: min(640px, calc(100vh - 64px));
+  display: flex;
+  flex-direction: column;
+  padding: 20px 24px 0;
+  border-radius: 14px;
+  background: rgba(24, 24, 28, 0.98);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+  transform: translateY(12px) scale(0.98);
+  opacity: 0;
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease;
+}
+
+.sodalia-modal.is-open .sodalia-market-shell {
+  transform: none;
+  opacity: 1;
+}
+
+.sodalia-modal.is-closing .sodalia-market-shell {
+  transform: translateY(8px) scale(0.99);
+  opacity: 0;
+}
+
+.sodalia-market-shell:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+/* 头部：标题 20/600 + 说明 12 灰 + 关闭 */
+.sd-mp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+}
+
+.sd-mp-title {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sd-mp-sub {
+  margin: 4px 0 0;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+}
+
+/* 标签页 */
+.sd-mp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.sd-mp-tab {
+  position: relative;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font: 500 13px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.sd-mp-tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sd-mp-tab.is-active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.sd-mp-tab:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.sd-mp-tabs-note {
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+}
+
+/* 主体 */
+.sd-mp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 18px;
+  overflow-y: auto;
+}
+
+.sd-mp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sd-mp-panel[hidden] {
+  display: none;
+}
+
+/* 搜索行 */
+.sd-mp-search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sd-mp-search {
+  flex: 1;
+}
+
+.sd-mp-search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.9);
+  font: 13px/1 "PingFang SC", system-ui, sans-serif;
+}
+
+.sd-mp-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.32);
+}
+
+.sd-mp-search-input:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.45);
+  outline-offset: 1px;
+}
+
+.sd-mp-count {
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分类 */
+.sd-mp-cats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sd-mp-cats-label {
+  margin-right: 2px;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+}
+
+.sd-mp-cat {
+  min-height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font: 12px/1 "PingFang SC", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.sd-mp-cat:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sd-mp-cat.is-active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.sd-mp-cat:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+/* 卡片网格：两列，卡片 = 描边 + 白 4% 底 */
+.sd-mp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .sd-mp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sd-mp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.sd-mp-card:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sd-mp-card-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sd-mp-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.sd-mp-card-text {
+  min-width: 0;
+}
+
+.sd-mp-name {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.sd-mp-meta {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 12px;
+}
+
+.sd-mp-desc {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sd-mp-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+}
+
+.sd-mp-source {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.sd-mp-foot .sodalia-btn {
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.sd-mp-tag {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 11px;
+}
+
+.sd-mp-empty {
+  grid-column: 1 / -1;
+  padding: 24px 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 添加面板 */
+.sd-mp-step {
+  margin: 8px 0 0;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sd-mp-prompt {
+  width: 100%;
+  height: 180px;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.65);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+  resize: vertical;
+}
+
+.sd-mp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sd-mp-card-import {
+  gap: 8px;
+}
+
+.sd-mp-file {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.sd-mp-status {
+  min-height: 18px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .sodalia-market-shell {
+    height: min(680px, calc(100vh - 32px));
+    padding: 16px 16px 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sodalia-page *,
   .soda-folia-engine,
@@ -3558,39 +3922,127 @@
     try { pluginListRefresh(); } catch (error) { /* 列表还没建好 */ }
   }
 
-  /** 添加插件：居中弹窗 + 进出动效（Esc / 点遮罩关闭）。 */
-  function openPluginDialog() {
+  /** 插件市场：标题 / 标签页 / 搜索 / 分类 / 双列卡片（照 DSH 插件市场那页的骨架）。 */
+  function openPluginDialog(initialTab) {
+    const state = { tab: initialTab === 'add' ? 'add' : 'installed', query: '', category: 'all' };
+
     const backdrop = document.createElement('div');
-    backdrop.className = 'sodalia-modal';
+    backdrop.className = 'sodalia-modal sodalia-market';
 
-    const card = document.createElement('div');
-    card.className = 'sodalia-modal-card';
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-label', '添加插件');
-    card.tabIndex = -1;
+    const shell = document.createElement('div');
+    shell.className = 'sodalia-market-shell';
+    shell.setAttribute('role', 'dialog');
+    shell.setAttribute('aria-modal', 'true');
+    shell.setAttribute('aria-label', 'SoDalia 插件');
+    shell.tabIndex = -1;
 
+    // --- header -----------------------------------------------------------------------------
     const head = document.createElement('div');
-    head.className = 'sodalia-modal-head';
-    const title = document.createElement('div');
-    title.className = 'sodalia-modal-title';
-    title.textContent = '添加插件';
+    head.className = 'sd-mp-head';
+    const headText = document.createElement('div');
+    const title = document.createElement('h2');
+    title.className = 'sd-mp-title';
+    title.textContent = '插件';
+    const sub = document.createElement('p');
+    sub.className = 'sd-mp-sub';
+    sub.textContent = '用 .SODAadd 扩展 SoDalia 的可视化与交互';
+    headText.append(title, sub);
     const closeButton = document.createElement('button');
     closeButton.type = 'button';
     closeButton.className = 'sodalia-modal-close';
     closeButton.setAttribute('aria-label', '关闭');
     closeButton.textContent = '\u00d7';
-    head.append(title, closeButton);
+    head.append(headText, closeButton);
+
+    // --- tabs -------------------------------------------------------------------------------
+    const tabs = document.createElement('div');
+    tabs.className = 'sd-mp-tabs';
+    const tabButtons = {};
+    [
+      { id: 'installed', label: '已安装' },
+      { id: 'add', label: '添加插件' },
+    ].forEach((tab) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sd-mp-tab';
+      button.dataset.tab = tab.id;
+      button.textContent = tab.label;
+      button.addEventListener('click', () => {
+        state.tab = tab.id;
+        render();
+      });
+      tabs.appendChild(button);
+      tabButtons[tab.id] = button;
+    });
+    const tabsRight = document.createElement('span');
+    tabsRight.className = 'sd-mp-tabs-note';
+    tabsRight.textContent = '本页面内运行 · 只装你信得过的代码';
+    tabs.appendChild(tabsRight);
+
+    // --- body -------------------------------------------------------------------------------
+    const body = document.createElement('div');
+    body.className = 'sd-mp-body';
+
+    // 已安装面板
+    const installedPanel = document.createElement('div');
+    installedPanel.className = 'sd-mp-panel';
+
+    const searchRow = document.createElement('div');
+    searchRow.className = 'sd-mp-search-row';
+    const searchWrap = document.createElement('div');
+    searchWrap.className = 'sd-mp-search';
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.placeholder = '搜索插件';
+    searchInput.className = 'sd-mp-search-input';
+    searchInput.addEventListener('input', () => {
+      state.query = searchInput.value.trim().toLowerCase();
+      renderCards();
+    });
+    searchWrap.appendChild(searchInput);
+    const installedCount = document.createElement('span');
+    installedCount.className = 'sd-mp-count';
+    searchRow.append(searchWrap, installedCount);
+
+    const catRow = document.createElement('div');
+    catRow.className = 'sd-mp-cats';
+    const catLabel = document.createElement('span');
+    catLabel.className = 'sd-mp-cats-label';
+    catLabel.textContent = '分类';
+    catRow.appendChild(catLabel);
+    const CATEGORIES = ['全部', '可视化', '交互', '性能', '工具'];
+    const catButtons = [];
+    CATEGORIES.forEach((category, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sd-mp-cat';
+      button.textContent = category;
+      button.addEventListener('click', () => {
+        state.category = index === 0 ? 'all' : category;
+        renderCards();
+      });
+      catRow.appendChild(button);
+      catButtons.push({ button, category: index === 0 ? 'all' : category });
+    });
+
+    const grid = document.createElement('div');
+    grid.className = 'sd-mp-grid';
+
+    installedPanel.append(searchRow, catRow, grid);
+
+    // 添加面板
+    const addPanel = document.createElement('div');
+    addPanel.className = 'sd-mp-panel sd-mp-add';
 
     const step1 = document.createElement('div');
-    step1.className = 'sodalia-modal-step';
-    step1.textContent = '把这段提示词发给 AI Agent';
+    step1.className = 'sd-mp-step';
+    step1.textContent = '① 把这段提示词发给 AI Agent';
     const promptBox = document.createElement('textarea');
-    promptBox.className = 'sodalia-prompt';
+    promptBox.className = 'sodalia-prompt sd-mp-prompt';
     promptBox.readOnly = true;
     promptBox.value = PLUGIN_PROMPT;
-    const copyRow = document.createElement('div');
-    copyRow.className = 'sodalia-modal-actions';
+    const step1Actions = document.createElement('div');
+    step1Actions.className = 'sd-mp-actions';
     const copyButton = sodaliaButton('复制提示词', '', () => {
       promptBox.select();
       try {
@@ -3601,17 +4053,36 @@
         /* 忽略 */
       }
     });
-    copyRow.appendChild(copyButton);
+    step1Actions.appendChild(copyButton);
 
     const step2 = document.createElement('div');
-    step2.className = 'sodalia-modal-step';
-    step2.textContent = '把生成的 .SODAadd 装进来';
+    step2.className = 'sd-mp-step';
+    step2.textContent = '② 把生成的 .SODAadd 装进来';
+    const importCard = document.createElement('div');
+    importCard.className = 'sd-mp-card sd-mp-card-import';
+    const importIcon = document.createElement('div');
+    importIcon.className = 'sd-mp-icon';
+    importIcon.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"></path><path d="M8 8l4-4 4 4"></path><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path></svg>';
+    const importText = document.createElement('div');
+    importText.className = 'sd-mp-card-text';
+    const importName = document.createElement('div');
+    importName.className = 'sd-mp-name';
+    importName.textContent = '选择 .SODAadd 文件';
+    const importDesc = document.createElement('div');
+    importDesc.className = 'sd-mp-desc';
+    importDesc.textContent = '也接受 .json。安装后立即生效，可在「已安装」里开关或删除。';
+    importText.append(importName, importDesc);
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = '.SODAadd,.json,application/json';
-    fileInput.className = 'sodalia-file';
+    fileInput.className = 'sodalia-file sd-mp-file';
+    const cardBody = document.createElement('div');
+    cardBody.className = 'sd-mp-card-body';
+    cardBody.append(importIcon, importText);
+    importCard.append(cardBody, fileInput);
+
     const status = document.createElement('div');
-    status.className = 'sodalia-modal-status';
+    status.className = 'sd-mp-status';
 
     fileInput.addEventListener('change', () => {
       const file = fileInput.files && fileInput.files[0];
@@ -3627,13 +4098,16 @@
             version: String(parsed.version || '1.0.0'),
             author: String(parsed.author || ''),
             description: String(parsed.description || ''),
+            category: String(parsed.category || '工具'),
             code: String(parsed.code),
           };
           plugins = plugins.filter((entry) => entry.id !== plugin.id).concat(plugin);
           savePlugins(plugins);
           runPlugin(plugin);
-          status.textContent = '已安装：' + plugin.name;
           refreshPluginList();
+          status.textContent = '已安装：' + plugin.name;
+          state.tab = 'installed';
+          render();
         } catch (error) {
           status.textContent = '安装失败：' + (error && error.message);
         }
@@ -3641,10 +4115,114 @@
       reader.readAsText(file);
     });
 
-    card.append(head, step1, promptBox, copyRow, step2, fileInput, status);
-    backdrop.appendChild(card);
+    addPanel.append(step1, promptBox, step1Actions, step2, importCard, status);
+    body.append(installedPanel, addPanel);
+
+    shell.append(head, tabs, body);
+    backdrop.appendChild(shell);
     document.body.appendChild(backdrop);
 
+    // --- 卡片渲染 ----------------------------------------------------------------------------
+    function pluginCards() {
+      const query = state.query;
+      return plugins.filter((plugin) => {
+        if (state.category !== 'all' && (plugin.category || '工具') !== state.category) return false;
+        if (!query) return true;
+        return (plugin.name + ' ' + plugin.id + ' ' + (plugin.description || '')).toLowerCase().indexOf(query) >= 0;
+      });
+    }
+
+    function buildCard(plugin) {
+      const card = document.createElement('div');
+      card.className = 'sd-mp-card';
+
+      const bodyRow = document.createElement('div');
+      bodyRow.className = 'sd-mp-card-body';
+      const icon = document.createElement('div');
+      icon.className = 'sd-mp-icon';
+      icon.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"></path></svg>';
+      const text = document.createElement('div');
+      text.className = 'sd-mp-card-text';
+      const name = document.createElement('div');
+      name.className = 'sd-mp-name';
+      name.textContent = plugin.name || plugin.id;
+      const meta = document.createElement('div');
+      meta.className = 'sd-mp-meta';
+      meta.textContent = [plugin.version, plugin.author].filter(Boolean).join(' · ') || plugin.id;
+      text.append(name, meta);
+      bodyRow.append(icon, text);
+
+      const desc = document.createElement('div');
+      desc.className = 'sd-mp-desc';
+      desc.textContent = plugin.description || '（没有说明）';
+
+      const foot = document.createElement('div');
+      foot.className = 'sd-mp-foot';
+      const source = document.createElement('span');
+      source.className = 'sd-mp-source';
+      source.textContent = '本地';
+
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'sodalia-check';
+      settings.pluginEnabled = settings.pluginEnabled || {};
+      toggle.checked = settings.pluginEnabled[plugin.id] !== false;
+      toggle.setAttribute('aria-label', '启用 ' + (plugin.name || plugin.id));
+      toggle.addEventListener('change', () => {
+        settings.pluginEnabled[plugin.id] = toggle.checked;
+        persistSettings();
+      });
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'sodalia-btn is-danger';
+      remove.textContent = '删除';
+      remove.addEventListener('click', () => {
+        plugins = plugins.filter((entry) => entry.id !== plugin.id);
+        savePlugins(plugins);
+        refreshPluginList();
+        renderCards();
+      });
+
+      const tag = document.createElement('span');
+      tag.className = 'sd-mp-tag';
+      tag.textContent = plugin.category || '工具';
+
+      foot.append(source, toggle, remove, tag);
+      card.append(bodyRow, desc, foot);
+      return card;
+    }
+
+    function renderCards() {
+      grid.textContent = '';
+      const list = pluginCards();
+      installedCount.textContent = String(plugins.length);
+      catButtons.forEach(({ button, category }) => {
+        button.classList.toggle('is-active', category === state.category);
+      });
+
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'sd-mp-empty';
+        empty.textContent = plugins.length === 0
+          ? '还没有插件。切到「添加插件」把 .SODAadd 装进来。'
+          : '没有匹配的插件。换个关键词或分类试试。';
+        grid.appendChild(empty);
+        return;
+      }
+      list.forEach((plugin) => grid.appendChild(buildCard(plugin)));
+    }
+
+    function render() {
+      Object.keys(tabButtons).forEach((id) => {
+        tabButtons[id].classList.toggle('is-active', state.tab === id);
+      });
+      installedPanel.hidden = state.tab !== 'installed';
+      addPanel.hidden = state.tab !== 'add';
+      if (state.tab === 'installed') renderCards();
+    }
+
+    // --- 关闭 --------------------------------------------------------------------------------
     let closed = false;
     const onKey = (event) => {
       if (event.key === 'Escape') {
@@ -3660,16 +4238,16 @@
       document.removeEventListener('keydown', onKey, true);
       setTimeout(() => backdrop.remove(), 180);
     };
-
     closeButton.addEventListener('click', close);
     backdrop.addEventListener('click', (event) => {
       if (event.target === backdrop) close();
     });
     document.addEventListener('keydown', onKey, true);
 
+    render();
     requestAnimationFrame(() => {
       backdrop.classList.add('is-open');
-      card.focus();
+      shell.focus();
     });
   }
 
@@ -3685,69 +4263,28 @@
     card.className = 'sodalia-card';
     group.append(head, card);
 
-    const list = document.createElement('div');
-    list.className = 'sodalia-plugin-list';
-    card.appendChild(list);
+    const row = document.createElement('div');
+    row.className = 'sodalia-row';
+    const text = document.createElement('div');
+    text.className = 'sodalia-row-text';
+    const label = document.createElement('span');
+    label.className = 'sodalia-row-label';
+    label.textContent = '管理插件';
+    const hint = document.createElement('span');
+    hint.className = 'sodalia-row-hint';
+    hint.textContent = plugins.length
+      ? '已安装 ' + plugins.length + ' 个：开关、搜索、删除都在插件页里'
+      : '还没有插件。插件页里可以复制提示词让 AI 写一个，也可以直接导入 .SODAadd';
+    text.append(label, hint);
 
-    const renderList = () => {
-      list.textContent = '';
-      if (plugins.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'sodalia-plugin-empty';
-        empty.textContent = '还没有插件。点「添加插件」安装，或按提示词让 AI 给你写一个。';
-        list.appendChild(empty);
-        return;
-      }
-      plugins.forEach((plugin) => {
-        const row = document.createElement('div');
-        row.className = 'sodalia-row';
-        const text = document.createElement('div');
-        text.className = 'sodalia-row-text';
-        const name = document.createElement('span');
-        name.className = 'sodalia-row-label';
-        name.textContent = plugin.name || plugin.id;
-        const hint = document.createElement('span');
-        hint.className = 'sodalia-row-hint';
-        hint.textContent = [plugin.version, plugin.author, plugin.description].filter(Boolean).join(' · ');
-        text.append(name, hint);
+    const actions = document.createElement('div');
+    actions.className = 'soda-folia-chip-row';
+    const manage = sodaliaButton('打开插件页', '', () => openPluginDialog('installed'));
+    const add = sodaliaButton('+ 添加插件', '', () => openPluginDialog('add'));
+    actions.append(manage, add);
 
-        const controls = document.createElement('div');
-        controls.className = 'soda-folia-chip-row';
-        const toggle = document.createElement('input');
-        toggle.type = 'checkbox';
-        toggle.className = 'sodalia-check';
-        settings.pluginEnabled = settings.pluginEnabled || {};
-        toggle.checked = settings.pluginEnabled[plugin.id] !== false;
-        toggle.addEventListener('change', () => {
-          settings.pluginEnabled[plugin.id] = toggle.checked;
-          persistSettings();
-        });
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'sodalia-btn is-danger';
-        remove.textContent = '删除';
-        remove.addEventListener('click', () => {
-          plugins = plugins.filter((entry) => entry.id !== plugin.id);
-          savePlugins(plugins);
-          renderList();
-        });
-        controls.append(toggle, remove);
-        row.append(text, controls);
-        list.appendChild(row);
-      });
-    };
-    renderList();
-    pluginListRefresh = renderList;
-
-    const addBar = document.createElement('div');
-    addBar.className = 'sodalia-row';
-    const addHint = document.createElement('span');
-    addHint.className = 'sodalia-row-hint';
-    addHint.textContent = '插件在本页面内运行，只装你信得过的代码。';
-    const addButton = sodaliaButton('+ 添加插件', '', () => openPluginDialog());
-    addBar.append(addHint, addButton);
-    card.appendChild(addBar);
-
+    row.append(text, actions);
+    card.appendChild(row);
     return group;
   }
 
