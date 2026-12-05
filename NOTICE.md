@@ -13,6 +13,13 @@ SoDalia 是一个**非官方**的第三方集成：把 [Folia](https://github.co
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8）。
 - SoDalia 与 Folia 作者、汽水音乐官方**没有任何隶属或背书关系**。
 
+## 第二个引擎（Mineradio）
+
+可视化页的第二个引擎是 **[Mineradio](https://github.com/XxHuberrr/Mineradio-paused)**（作者 **XxHuberrr**，
+**GPL-3.0**）的**源码级移植**：它的 `public/` 目录整棵树原样运行在 iframe 里，SoDalia 只提供
+`src/sodalia-skills/mineradio-port/sodalia-bridge.js`（对接播放状态、频谱、歌词与 `/api` 桩）。
+GPL-3.0 与 AGPL-3.0 兼容；再分发时请同时保留该项目的 LICENSE 与 NOTICE，并注明本项目做了移植与桥接。
+
 ## 许可证
 
 - SoDalia 自身代码：**AGPL-3.0**（见 [LICENSE](LICENSE)）。

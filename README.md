@@ -107,6 +107,20 @@
 
 <br/>
 
+## 🎞 第二个引擎：Mineradio 舞台
+
+除 Folia 的 18 种歌词样式外，可视化还内置一个**照源码移植**的 Mineradio 舞台
+（[XxHuberrr/Mineradio-paused](https://github.com/XxHuberrr/Mineradio-paused)，GPL-3.0）：
+它的 `public/` 整棵树（Three.js r128 + 105 个模块 + 原页面）**原样**放进 iframe，我们只提供
+`sodalia-bridge.js` 补它原本依赖的外部边界——播放时钟、FFT、歌词、`/api/*` 桩。
+
+- 可视化里点右下角「引擎 · Mineradio」（或按 `F6`）切换；
+- 切过去后就是它自己的**电影镜头 / 粒子星海 / 3D 歌词舞台 / FX 预设面板**，数据来自汽水；
+- 加载失败会 4 秒内自动退回 Folia，不会黑屏；
+- 源码不随仓库分发（7MB，GPL-3.0），构建前跑 `python tools/fetch-mineradio.py` 拉取。
+
+> GPL-3.0 与 AGPL-3.0 兼容，但分发时需同时提供 Mineradio 的源码与许可声明，见 [NOTICE.md](NOTICE.md)。
+
 ## 🖱 封面三套交互
 
 <div align="center"><img src="screenshots/cover-drag.png" width="620" alt="拖动旋转" /></div>
