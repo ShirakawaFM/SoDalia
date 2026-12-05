@@ -65,3 +65,18 @@ SoDalia 的插件是一个 **JSON 文件**，扩展名写成 **`.SODAadd`**。�
   "code": "let n = 0; sodalia.on('frame', (f) => { if (++n % 600) return; sodalia.toast('bass=' + f.bass.toFixed(2) + ' mid=' + f.mid.toFixed(2)); });"
 }
 ```
+
+## 提示词里写进去的硬约束（与 `PLUGIN_PROMPT` 同步）
+
+设置页里那段提示词不是"帮我写个插件"，而是把下面这些都写死了：
+
+1. **输出格式**：只输出一个 JSON，`code` 是单行转义字符串，能被 `JSON.parse` 解析；
+2. **API 白名单**：只有 `sodalia.version` / `on('state'|'frame'|'open'|'close')` / `storage.get|set` / `toast`，
+   每个事件的载荷字段与取值范围都写明；
+3. **可画什么**：只用标准浏览器 API，自建 `position: fixed` 容器，z-index 低于 2147482000；
+4. **禁区**：禁 `fetch`/XHR/WebSocket、禁读写别的 localStorage 键、禁 `eval`、禁外部依赖与图片；
+5. **性能**：`frame` 约 72Hz 只做轻量计算，重活放 `open`；每帧不建 DOM；`close` 时停 rAF；
+6. **风格**：深色底 `rgba(20,20,24,.82)`、卡片白 6%、描边白 9%、强调色 `#23d18b`、圆角 8–12px，
+   禁渐变文字/emoji 图标/玻璃模糊/硬偏移投影；
+7. **参考实现**：给了一个可直接跑的「节拍点」插件作为颗粒度范例；
+8. **自检清单**：6 条，交付前逐条过。
