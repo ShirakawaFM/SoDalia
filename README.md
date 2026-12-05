@@ -326,6 +326,15 @@ Folia 有一个开关 `glowBlurQuantize`（辉光改 `drop-shadow()` 滤镜、�
 > 改动只有 `assets/soda-overlay.js`、`soda-folia-visualizer/**`、`main.html` 里的一行 `<script>`。
 > 安装在 `C:\Program Files` 下时需要**右键 → 以管理员身份运行**。
 
+### 插件（.SODAadd）
+
+设置页「插件」里可以装自己写的插件：一个 `.SODAadd` 就是一个 JSON，里面带一段代码，运行时拿到
+`state` / `frame` / `open` / `close` 事件与私有存储。设置页内置一段**可直接复制给 AI Agent 的提示词**，
+照着产出的插件能直接导入。
+
+- 规范与 API：[docs/PLUGINS.md](docs/PLUGINS.md)
+- 插件等价于在页面里执行 JS，只装你信得过的代码。
+
 ### 从源码构建（想改东西 / 换 Folia 版本）
 
 > 详细步骤、目录结构、以及每个坑的前因后果：[docs/INSTALL.md](docs/INSTALL.md)
