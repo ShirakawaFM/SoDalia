@@ -11,6 +11,7 @@ on:
     paths:
       - 'plugins/**'
       - 'tools/validate-plugins.py'
+      - '.github/workflows/plugins.yml'
 
 jobs:
   validate:
@@ -28,7 +29,7 @@ jobs:
       - name: Re-check that the index is valid JSON with the expected shape
         shell: pwsh
         run: |
-          $index = Get-Content plugins/index.json -Raw | ConvertFrom-Json
+          $index = Get-Content plugins/index.json -Raw -Encoding UTF8 | ConvertFrom-Json
           if ($index.version -ne 1) { throw "index.json version must be 1" }
           if (-not $index.plugins) { throw "index.json has no plugins array" }
           Write-Host "index.json OK: $($index.plugins.Count) entries"
