@@ -24,6 +24,8 @@ jobs:
           python-version: '3.12'
 
       - name: Validate plugins/index.json and every .SODAadd
+        env:
+          PYTHONIOENCODING: utf-8
         run: python tools/validate-plugins.py
 
       - name: Re-check that the index is valid JSON with the expected shape
