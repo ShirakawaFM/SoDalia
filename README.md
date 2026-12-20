@@ -1,8 +1,10 @@
 <div align="center">
 
-# SoDalia
+<img src=".github/media/cover.svg" width="100%" alt="SoDalia · Cover / Lyrics / Stage" />
 
-**把 Folia 的歌词可视化，缝进汽水音乐的每一次播放。**
+**点一下汽水音乐的封面，让歌词随节拍亮起。按 `F6` 在 Folia 和 Mineradio 两个舞台之间切换。**
+
+[🎬 实拍](#-实拍)　 · 　[🧩 18 种歌词样式](#-18-种歌词样式)　 · 　[🚀 安装](#-安装)
 
 <sub>Soda Music × Folia · 18 种歌词样式 · 3D 封面交互 · 10ms 级歌词对齐</sub>
 
@@ -427,3 +429,5 @@ SoDalia/
 - 若 Folia 作者或汽水音乐官方认为本项目不妥，请联系删除。
 
 <div align="center"><sub>SoDalia — <i>把一首歌，画成一场雨。</i></sub></div>
+
+<img src=".github/media/signature.svg" width="100%" alt="ShirakawaFM" />

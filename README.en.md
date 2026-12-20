@@ -1,8 +1,10 @@
 <div align="center">
 
-# SoDalia
+<img src=".github/media/cover.svg" width="100%" alt="SoDalia · Cover / Lyrics / Stage" />
 
-**Folia's lyric visuals, woven into Soda Music.**
+**Click the cover to light up the lyrics. Press `F6` to switch between Folia and Mineradio.**
+
+[Two engines](#two-engines)　 · 　[Install](#install)　 · 　[Usage](#usage)
 
 <sub>Soda Music × Folia · 18 lyric styles · 3D cover interactions · ~10 ms lyric alignment</sub>
 
@@ -200,3 +202,5 @@ SoDalia itself is **AGPL-3.0** — see [LICENSE](LICENSE). Personal use only; re
 terms of service. Not affiliated with Soda Music, chthollyphile or XxHuberrr.
 
 <div align="center"><sub>SoDalia — <i>turn a song into a landscape.</i></sub></div>
+
+<img src=".github/media/signature.svg" width="100%" alt="ShirakawaFM" />
