@@ -63,6 +63,21 @@ Folia 的渲染器只要拿到 `onBack` 就会自己画一个返回键。SoDalia
 - 若长期低于刷新率：`F9` 看 `帧节奏` 与 `主页面开销`（`推流` 应 ≈72 次/s、`封面扫描` 打开可视化时应为 0）。
 - 仍低就把「歌词画质」降到 0.75×（填充率瓶颈有效；CPU 瓶颈的样式无效，如浮名）。
 
+## 安装器提示成功，但汽水里什么都没变（汽水 4.0.0+）
+
+**机制**：汽水在 3.9.0 之后启用「小版本包」热更新。壳程序（`SodaMusic.exe` + `*.dll`）仍在
+`D:\Soda Music\3.9.0\`，但渲染进程实际加载的 `main.asar` 是
+`<安装目录>\Packages\<版本>\main.asar`（**直接在版本目录根下，没有 `resources\` 子目录**），
+生效版本由 `Packages\config.json` 的 `latestVersion` 指定。
+旧安装器只写 `<版本>\resources\main.asar`，补丁打进了不再被读取的壳 asar，所以「提示成功但没效果」。
+
+**修法**：多版本适配版安装器（`release/lib/install.ps1`）会读 `Packages\config.json` 找出当前生效版本，
+并把**所有**已安装版本的 `main.asar` 都备份 → 注入 → 校验 → 替换（`Packages\<ver>\main.asar` 与
+`<ver>\resources\main.asar` 两种布局都处理）；`Uninstall-SoDalia.cmd` 会同步恢复所有打过补丁的位置。
+
+**自查**：看 `Packages\config.json` 里 `latestVersion` 指向哪个版本，以及那份 `main.asar` 的修改时间 ——
+重启汽水后真正被读取的只有它。
+
 ## 汽水起不来
 
 ```powershell

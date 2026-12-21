@@ -326,9 +326,10 @@ Folia 有一个开关 `glowBlurQuantize`（辉光改 `drop-shadow()` 滤镜、�
 2. **解压到任意目录**（别只把 `.cmd` 拖出来，`lib/` 与 `payload/` 要跟着）；
 3. 完全退出汽水（托盘图标右键 → 退出）；
 4. 双击 **`Install-SoDalia.cmd`**，看到「安装完成」即结束，安装器会自动拉起汽水；
-5. 卸载：双击 `Uninstall-SoDalia.cmd`（恢复官方原版 `main.asar`）。
+5. 卸载：双击 `Uninstall-SoDalia.cmd`（恢复所有已安装版本的官方原版 `main.asar`）。
 
 > 安装器是**纯 PowerShell**（Windows 自带），会自己找汽水目录、备份 `main.asar`、写入并校验；
+> **自动适配多版本**：读取 `Packages\config.json` 的 `latestVersion`，给所有已安装版本（`3.9.0` 的 `resources\main.asar` 与 `4.0.0+` 的 `Packages\<版本>\main.asar`）都打上补丁，汽水升级后重跑一次即可；
 > 改动只有 `assets/soda-overlay.js`、`soda-folia-visualizer/**`、`main.html` 里的一行 `<script>`。
 > 安装在 `C:\Program Files` 下时需要**右键 → 以管理员身份运行**。
 

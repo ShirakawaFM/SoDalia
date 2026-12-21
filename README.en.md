@@ -68,13 +68,16 @@ If the Mineradio page cannot load, the overlay falls back to Folia after 15 s in
 1. Download `SoDalia-1.5.0-oneclick.zip` from [Releases](https://github.com/ShirakawaFM/SoDalia/releases/latest);
 2. **Extract it** (keep `lib/` and `payload/` next to the `.cmd`);
 3. Quit Soda Music completely (tray icon → quit);
-4. Double-click **`Install-SoDalia.cmd`**. It finds Soda, backs up `resources/main.asar`, injects the
+4. Double-click **`Install-SoDalia.cmd`**. It finds Soda, backs up `main.asar`, injects the
    overlay and both engines, verifies the result, then starts Soda.
 
-Uninstall: double-click `Uninstall-SoDalia.cmd` — it restores the official `main.asar`.
+Uninstall: double-click `Uninstall-SoDalia.cmd` — it restores the official `main.asar` in every patched version.
 
-> The installer is plain PowerShell (ships with Windows). Installing under `C:\Program Files`
-> needs **Run as administrator**. It never touches `main.node`, `entry.node` or `SodaMusic.exe`.
+> The installer is plain PowerShell (ships with Windows). It is **multi-version aware**: it reads
+> `latestVersion` from `Packages\config.json` and patches every installed version — both the legacy
+> `3.9.0\resources\main.asar` and the newer `Packages\<version>\main.asar` hot-update layout (Soda 4.0.0+).
+> Installing under `C:\Program Files` needs **Run as administrator**. It never touches `main.node`,
+> `entry.node` or `SodaMusic.exe`.
 
 ### From source
 

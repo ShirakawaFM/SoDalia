@@ -104,6 +104,7 @@ python tools\regress.py --out .\_wf\out
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
+| 安装器提示成功，但汽水界面没变化 | 汽水 4.0.0 起真正加载的是 `Packages\<版本>\main.asar`（不是 `resources\`）。用多版本适配版 `release/lib/install.ps1`，详见 [TROUBLESHOOTING](TROUBLESHOOTING.md)「安装器提示成功，但汽水里什么都没变」 |
 | 打开可视化是黑的 | Tailwind 没参与构建（缺 `postcss.config.js`），或 `dist` 没重新构建就 patch 了 |
 | hover / ripple / 可视化全都没反应 | `soda-overlay.js` 有语法错误整份没执行；`node --check` 一下 |
 | `patch_asar.py` 报找不到 main bundle 标签 | 汽水版本不是 3.9.0，`main.html` 里的 bundle 名变了，改脚本里的 marker |
